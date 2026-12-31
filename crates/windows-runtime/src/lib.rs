@@ -16,7 +16,7 @@ use freedom_secrets::PrivateKey;
 use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
 use freedom_windows_storage::{ProtectedConfigStore, StoreError};
 use freedom_windows_wireguard::{
-    HandshakeEvidence, WireGuardCli, WireGuardError, DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+    FullTunnelEvidence, WireGuardCli, WireGuardError, DEFAULT_MAX_HANDSHAKE_AGE_SECS,
 };
 use std::fmt;
 
@@ -70,7 +70,7 @@ impl From<WireGuardError> for RuntimeError {
 pub struct TunnelHandle {
     tunnel_name: String,
     gateway_id: String,
-    handshake: HandshakeEvidence,
+    handshake: FullTunnelEvidence,
 }
 
 impl TunnelHandle {
@@ -82,7 +82,7 @@ impl TunnelHandle {
         &self.gateway_id
     }
 
-    pub fn handshake(&self) -> &HandshakeEvidence {
+    pub fn handshake(&self) -> &FullTunnelEvidence {
         &self.handshake
     }
 }
@@ -142,7 +142,7 @@ impl TunnelManager {
                     return Err(error);
                 }
             };
-            match self.cli.verify_peer_handshake(
+            match self.cli.verify_full_tunnel(
                 DEFAULT_TUNNEL_NAME,
                 &gateway.public_key,
                 now,
