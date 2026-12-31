@@ -21,6 +21,7 @@ Free, open-source, privacy-first VPN for everyone.
 - Ed25519-signed gateway-directory verification with expiry and sequence checks.
 - Bounded, versioned client-service IPC message types, length-prefixed framing, per-connection replay checks, and a platform-independent request orchestrator.
 - Redacted, non-serializable, zeroizing in-memory private-key wrapper.
+- Full-tunnel WireGuard configuration generator with IPv4/IPv6 interface validation and zeroizing output buffers.
 - Narrow Windows DPAPI wrapper and ACL-restricted encrypted configuration storage primitives (WireGuard interoperability not yet verified).
 - Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
@@ -36,7 +37,7 @@ Implemented:
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
-- Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores DPAPI-encrypted configuration blobs only.
+- Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores generated DPAPI-encrypted WireGuard configuration blobs only.
 - Dependency update configuration and cargo-deny policy checks in CI.
 - Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
