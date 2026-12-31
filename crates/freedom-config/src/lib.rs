@@ -1,0 +1,236 @@
+#![forbid(unsafe_code)]
+
+//! Strict parsing and validation for untrusted FREEDOM VPN configuration.
+//!
+//! Endpoints are IP-literal socket addresses in this first schema version.
+//! This deliberately avoids implicit DNS lookups while loading configuration.
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use serde::Deserialize;
+use std::collections::HashSet;
+use std::net::{IpAddr, SocketAddr};
+
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const MAX_GATEWAYS: usize = 256;
+pub const MAX_DNS_SERVERS: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DnsMode {
+    TunnelOnly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gateway {
+    pub id: String,
+    pub name: String,
+    /// IP literal and port, e.g. "198.51.100.10:51820".
+    pub endpoint: String,
+    /// Standard Base64 encoding of a 32-byte WireGuard public key.
+    pub public_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientConfig {
+    pub schema_version: u32,
+    pub default_gateway: String,
+    pub dns_mode: DnsMode,
+    pub dns_servers: Vec<String>,
+    pub gateways: Vec<Gateway>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    Json(String),
+    UnsupportedSchemaVersion(u32),
+    NoGateways,
+    TooManyGateways,
+    InvalidIdentifier(String),
+    DuplicateGatewayId(String),
+    InvalidGatewayName(String),
+    InvalidEndpoint(String),
+    InvalidPublicKey(String),
+    DefaultGatewayMissing(String),
+    InvalidDnsServer(String),
+    TooManyDnsServers,
+}
+
+impl ClientConfig {
+    /// Parse and validate configuration received from disk or another
+    /// untrusted source. Unknown JSON fields are rejected by the schema.
+    pub fn parse(input: &str) -> Result<Self, ConfigError> {
+        let config: Self =
+            serde_json::from_str(input).map_err(|error| ConfigError::Json(error.to_string()))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Validate semantic constraints after deserialization.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.schema_version != CURRENT_SCHEMA_VERSION {
+            return Err(ConfigError::UnsupportedSchemaVersion(
+                self.schema_version,
+            ));
+        }
+
+        if self.gateways.is_empty() {
+            return Err(ConfigError::NoGateways);
+        }
+        if self.gateways.len() > MAX_GATEWAYS {
+            return Err(ConfigError::TooManyGateways);
+        }
+        if self.dns_servers.len() > MAX_DNS_SERVERS {
+            return Err(ConfigError::TooManyDnsServers);
+        }
+
+        let mut ids = HashSet::with_capacity(self.gateways.len());
+        for gateway in &self.gateways {
+            if !valid_identifier(&gateway.id) {
+                return Err(ConfigError::InvalidIdentifier(gateway.id.clone()));
+            }
+            if !ids.insert(gateway.id.as_str()) {
+                return Err(ConfigError::DuplicateGatewayId(gateway.id.clone()));
+            }
+            if gateway.name.trim().is_empty() || gateway.name.len() > 80 {
+                return Err(ConfigError::InvalidGatewayName(gateway.id.clone()));
+            }
+            validate_endpoint(&gateway.endpoint)
+                .map_err(|()| ConfigError::InvalidEndpoint(gateway.id.clone()))?;
+            validate_public_key(&gateway.public_key)
+                .map_err(|()| ConfigError::InvalidPublicKey(gateway.id.clone()))?;
+        }
+
+        if !ids.contains(self.default_gateway.as_str()) {
+            return Err(ConfigError::DefaultGatewayMissing(
+                self.default_gateway.clone(),
+            ));
+        }
+
+        for server in &self.dns_servers {
+            validate_dns_server(server)
+                .map_err(|()| ConfigError::InvalidDnsServer(server.clone()))?;
+        }
+
+        Ok(())
+    }
+
+    pub fn default_gateway(&self) -> Option<&Gateway> {
+        self.gateways
+            .iter()
+            .find(|gateway| gateway.id == self.default_gateway)
+    }
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 48
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+fn validate_endpoint(value: &str) -> Result<SocketAddr, ()> {
+    let address: SocketAddr = value.parse().map_err(|_| ())?;
+    if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
+        return Err(());
+    }
+    Ok(address)
+}
+
+fn validate_public_key(value: &str) -> Result<(), ()> {
+    let decoded = STANDARD.decode(value).map_err(|_| ())?;
+    if decoded.len() != 32 || STANDARD.encode(&decoded) != value {
+        return Err(());
+    }
+    if decoded.iter().all(|byte| *byte == 0) {
+        return Err(());
+    }
+    Ok(())
+}
+
+fn validate_dns_server(value: &str) -> Result<IpAddr, ()> {
+    let address: IpAddr = value.parse().map_err(|_| ())?;
+    if address.is_unspecified() || address.is_multicast() {
+        return Err(());
+    }
+    Ok(address)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALID: &str = r#"{
+        "schema_version": 1,
+        "default_gateway": "test-gateway",
+        "dns_mode": "tunnel_only",
+        "dns_servers": ["1.1.1.1", "2606:4700:4700::1111"],
+        "gateways": [{
+            "id": "test-gateway",
+            "name": "Test Gateway",
+            "endpoint": "198.51.100.10:51820",
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        }]
+    }"#;
+
+    #[test]
+    fn parses_valid_configuration() {
+        let config = ClientConfig::parse(VALID).expect("valid configuration");
+        assert_eq!(config.default_gateway().unwrap().id, "test-gateway");
+    }
+
+    #[test]
+    fn rejects_unknown_fields() {
+        let input = VALID.replace(
+            "\"schema_version\": 1,",
+            "\"schema_version\": 1, \"unexpected\": true,"
+        );
+        assert!(matches!(ClientConfig::parse(&input), Err(ConfigError::Json(_))));
+    }
+
+    #[test]
+    fn rejects_unsupported_schema() {
+        let input = VALID.replace("\"schema_version\": 1", "\"schema_version\": 2");
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::UnsupportedSchemaVersion(2))
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_gateway_ids() {
+        let input = VALID.replace(
+            "\"gateways\": [{",
+            "\"gateways\": [{\"id\": \"test-gateway\", \"name\": \"Duplicate\", \"endpoint\": \"198.51.100.11:51820\", \"public_key\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"}, {"
+        );
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::DuplicateGatewayId("test-gateway".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_domain_endpoints_to_avoid_implicit_dns() {
+        assert!(validate_endpoint("vpn.example.com:51820").is_err());
+    }
+
+    #[test]
+    fn rejects_zero_port_and_unspecified_address() {
+        assert!(validate_endpoint("198.51.100.10:0").is_err());
+        assert!(validate_endpoint("0.0.0.0:51820").is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_or_zero_public_keys() {
+        assert!(validate_public_key("not-base64").is_err());
+        assert!(validate_public_key("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").is_err());
+    }
+
+    #[test]
+    fn rejects_unspecified_dns_server() {
+        assert!(validate_dns_server("0.0.0.0").is_err());
+    }
+}
