@@ -3,6 +3,8 @@ Description=FREEDOM signed-command WireGuard gateway agent
 Wants=network-online.target
 Requires=wg-quick@{{ wg_interface }}.service
 After=network-online.target wg-quick@{{ wg_interface }}.service freedom-peer-sync.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -26,8 +28,6 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=300
-StartLimitBurst=5
 
 [Install]
 WantedBy=multi-user.target
