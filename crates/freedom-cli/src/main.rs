@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
+use freedom_protocol::ClientCommand;
+#[cfg(windows)]
 use freedom_protocol::{
-    ClientCommand, ClientFrame, PROTOCOL_VERSION, RejectionCode, ReportedState, ServerResponse,
+    ClientFrame, PROTOCOL_VERSION, RejectionCode, ReportedState, ServerResponse,
 };
 use std::env;
 
@@ -72,6 +74,7 @@ fn run() -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
 fn state_name(state: ReportedState) -> &'static str {
     match state {
         ReportedState::Disconnected => "Disconnected",
