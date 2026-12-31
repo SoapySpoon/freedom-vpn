@@ -14,3 +14,11 @@ wg_enable_nat66: true
 
 # Store this variable in Ansible Vault. Never commit a real private key.
 wg_server_private_key: "{{ vault_wg_server_private_key }}"
+
+# Optional signed-command gateway agent. Enable only after the control plane
+# is deployed and the command-signing public key/token are provisioned.
+freedom_gateway_agent_enabled: false
+freedom_gateway_id: gateway-east
+freedom_control_plane_url: https://control.example.invalid
+freedom_gateway_command_public_key: "REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY"
+freedom_gateway_agent_token: "{{ vault_freedom_gateway_agent_token }}"
