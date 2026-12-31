@@ -14,6 +14,8 @@ members = [
     "crates/windows-wireguard",
     "crates/windows-runtime",
     "crates/windows-firewall",
+    "crates/windows-ipc",
+    "crates/windows-service",
     "crates/windows-platform",
 ]
 
@@ -28,6 +30,8 @@ base64 = "0.22"
 ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "zeroize"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+windows-service = "0.8.1"
 zeroize = "1.8"
 
 [workspace.lints.rust]
