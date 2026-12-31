@@ -5,7 +5,7 @@
 //! and issues key-bound client leases only after gateway acknowledgement.
 
 use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, Response, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -228,7 +228,10 @@ fn verify_root_directory(path: &Path) -> Result<(), String> {
 
 fn decode_key(value: &str) -> Result<[u8; 32], String> {
     let decoded = STANDARD.decode(value).map_err(|_| "invalid key encoding")?;
-    if decoded.len() != 32 || STANDARD.encode(&decoded) != value {
+    if decoded.len() != 32
+        || decoded.iter().all(|byte| *byte == 0)
+        || STANDARD.encode(&decoded) != value
+    {
         return Err("invalid key length or encoding");
     }
     let mut key = [0_u8; 32];
@@ -240,7 +243,10 @@ fn load_signing_key(path: &Path) -> Result<SigningKey, String> {
     let bytes = read_root_only_file(path, MAX_KEY_FILE_BYTES)?;
     let encoded = std::str::from_utf8(&bytes).map_err(|_| "invalid key file")?.trim();
     let mut seed = Zeroizing::new(STANDARD.decode(encoded).map_err(|_| "invalid key file")?);
-    if seed.len() != 32 || STANDARD.encode(&*seed) != encoded {
+    if seed.len() != 32
+        || seed.iter().all(|byte| *byte == 0)
+        || STANDARD.encode(&*seed) != encoded
+    {
         return Err("invalid signing key");
     }
     let mut raw = Zeroizing::new([0_u8; 32]);
@@ -298,6 +304,7 @@ fn initialize_database(path: &Path) -> Result<Connection, String> {
         .execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=FULL;
+             PRAGMA secure_delete=ON;
              PRAGMA foreign_keys=ON;
              CREATE TABLE IF NOT EXISTS peers (
                  public_key TEXT PRIMARY KEY,
@@ -660,7 +667,7 @@ fn authenticate_gateway(state: &AppState, gateway_id: &str, headers: &HeaderMap)
 
 async fn poll_gateway_command(
     State(state): State<AppState>,
-    Path(gateway_id): Path<String>,
+    AxumPath(gateway_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response<Body>> {
     authenticate_gateway(&state, &gateway_id, &headers)?;
@@ -771,7 +778,7 @@ fn pending_gateway_command(
 
 async fn acknowledge_gateway_command(
     State(state): State<AppState>,
-    Path((gateway_id, command_id)): Path<(String, String)>,
+    AxumPath((gateway_id, command_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
     Json(request): Json<AckRequest>,
 ) -> ApiResult<StatusCode> {
