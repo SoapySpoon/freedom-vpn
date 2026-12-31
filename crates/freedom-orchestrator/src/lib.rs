@@ -286,7 +286,7 @@ mod tests {
 
     fn verified_directory() -> VerifiedDirectory {
         let key = SigningKey::from_bytes(&[9_u8; 32]);
-        let mut signed_message = b"FREEDOM VPN gateway directory v1\\0".to_vec();
+        let mut signed_message = b"FREEDOM VPN gateway directory v1\0".to_vec();
         signed_message.extend_from_slice(DIRECTORY_PAYLOAD.as_bytes());
         let signature = key.sign(&signed_message);
         let envelope = serde_json::json!({
