@@ -136,11 +136,9 @@ impl TunnelManager {
         envelope_json: &str,
         trusted_root_public_key: &[u8; 32],
     ) -> Result<VerifiedDirectory, RuntimeError> {
-        let minimum_sequence = self
-            .store
-            .load_directory_sequence()?
-            .checked_add(1)
-            .ok_or(RuntimeError::Directory(DirectoryError::SequenceExhausted))?;
+        // Accept the current sequence again after restart, but never accept
+        // a lower sequence. The directory expiry check prevents stale replay.
+        let minimum_sequence = self.store.load_directory_sequence()?.max(1);
         let verified = VerifiedDirectory::verify(
             envelope_json,
             trusted_root_public_key,
