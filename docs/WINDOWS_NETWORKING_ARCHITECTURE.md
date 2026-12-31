@@ -17,17 +17,19 @@ The desktop application must not receive unrestricted administrative access.
 
 ## Startup policy
 
-1. Validate configuration and gateway identity.
-2. Prepare a restrictive firewall policy.
+1. Validate the local configuration and reject unsupported or malformed values.
+2. Prepare a restrictive firewall policy before starting the tunnel.
 3. Keep ordinary traffic blocked.
 4. Establish the WireGuard tunnel.
-5. Verify routing.
-6. Verify DNS behavior.
-7. Verify IPv6 protection.
-8. Enter the protected state only after every required check passes.
+5. Verify the connected peer against the configured gateway identity.
+6. Verify routing and DNS behavior.
+7. Verify IPv4 and IPv6 protection.
+8. Confirm endpoint reachability and tunnel health.
+9. Enter the protected state only after every required check passes.
 
-The current Rust policy model represents this sequence. It does not execute
-these operating-system operations.
+The policy model represents this ordering and requires an explicit successful
+gateway-identity check. It does not execute these operating-system operations
+or authenticate a real WireGuard peer.
 
 ## Failure policy
 
@@ -63,14 +65,15 @@ and compatibility before selecting specific binaries or libraries.
 Before a connection can be described as protected, implementation and
 integration tests must verify:
 
-- Tunnel health and peer identity.
-- Route correctness.
-- DNS behavior.
+- Tunnel health and cryptographic peer identity against trusted configuration.
+- Route correctness, including default-route and split-tunnel policy.
+- DNS behavior and resolver changes.
 - IPv4 and IPv6 leak protection.
-- Firewall policy enforcement.
-- Failure and recovery behavior.
+- Firewall policy enforcement and persistence during service failure.
+- Endpoint reachability, failure handling, and recovery behavior.
 
 A successful tunnel handshake alone is not proof of complete protection.
+A reachable endpoint alone is not proof of authenticated gateway identity.
 
 ## Current limitations
 
@@ -79,6 +82,7 @@ This crate is an unprivileged policy model. It does not yet:
 - Install or configure Windows Firewall rules.
 - Create a Windows service.
 - Install or configure a WireGuard adapter.
+- Authenticate a live gateway or inspect a live tunnel.
 - Change routes or DNS settings.
 - Guarantee leak prevention on a real machine.
 
