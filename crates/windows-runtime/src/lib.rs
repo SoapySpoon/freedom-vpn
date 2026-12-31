@@ -6,10 +6,12 @@
 //! ACL-restricted DPAPI blob, installs the official WireGuard tunnel service,
 //! and waits for a recent handshake from the expected gateway peer.
 //!
-//! It does not install or verify a Windows kill switch, routes, DNS behavior,
-//! or IPv4/IPv6 leak protection. A privileged service must prepare restrictive
-//! firewall policy before calling start and must not report Protected based
-//! only on the handshake evidence returned here.
+//! It enables a persistent Windows Firewall outbound block before tunnel
+//! startup, installs the WireGuard tunnel service, verifies the single-peer
+//! full-tunnel routes and recent peer handshake, then allows traffic only on
+//! the tunnel interface. It does not independently verify route installation,
+//! DNS behavior, or end-to-end IPv4/IPv6 leak protection; those remain release
+//! gates and require real-machine testing.
 
 use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
@@ -54,7 +56,7 @@ impl fmt::Display for RuntimeError {
             Self::WireGuard(error) => write!(formatter, "WireGuard operation failed: {error}"),
             Self::ClockUnavailable => formatter.write_str("system clock is before the Unix epoch"),
             Self::HandshakeTimeout => formatter.write_str("gateway handshake did not become ready before timeout"),
-            Self::CleanupFailed => formatter.write_str("tunnel cleanup failed; encrypted configuration was retained for recovery"),
+            Self::CleanupFailed => formatter.write_str("tunnel cleanup failed; firewall may remain blocked and protected state was retained for recovery"),
         }
     }
 }
@@ -121,9 +123,9 @@ impl TunnelManager {
         })
     }
 
-    /// Create and start a full-tunnel WireGuard service and verify a recent
-    /// handshake from the expected gateway. The caller must install and verify
-    /// restrictive firewall policy before invoking this function.
+    /// Enable persistent outbound blocking, start the official WireGuard
+    /// tunnel service, verify full-tunnel routes and a recent gateway
+    /// handshake, then permit traffic on the tunnel interface.
     pub fn start(
         &self,
         client: &ClientConfig,
