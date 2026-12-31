@@ -28,9 +28,8 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const CONFIG_SCHEMA_VERSION: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
@@ -244,10 +243,12 @@ fn load_signing_key(path: &Path) -> Result<SigningKey, String> {
     if seed.len() != 32 || STANDARD.encode(&*seed) != encoded {
         return Err("invalid signing key");
     }
-    let mut raw = [0_u8; 32];
+    let mut raw = Zeroizing::new([0_u8; 32]);
     raw.copy_from_slice(&seed);
-    seed.iter_mut().for_each(|byte| *byte = 0);
-    Ok(SigningKey::from_bytes(&raw))
+    seed.zeroize();
+    let signing_key = SigningKey::from_bytes(&raw);
+    raw.zeroize();
+    Ok(signing_key)
 }
 
 fn validate_public_key(value: &str) -> bool {
@@ -355,6 +356,9 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
         .listen_address
         .parse()
         .map_err(|_| "invalid listen address")?;
+    if !listen_address.ip().is_loopback() {
+        return Err("control plane must bind to loopback behind a TLS reverse proxy");
+    }
 
     let directory_bytes = read_root_only_file(&config.directory_envelope_path, MAX_DIRECTORY_BYTES)?;
     let directory_envelope = String::from_utf8(directory_bytes.to_vec())
@@ -382,7 +386,6 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
     }
 
     let database = initialize_database(&config.database_path)?;
-    let _ = listen_address;
     Ok(AppState {
         database: Arc::new(Mutex::new(database)),
         directory: Arc::new(directory),
@@ -484,6 +487,9 @@ async fn register_client(
         .gateway(&request.gateway_id)
         .cloned()
         .ok_or_else(ApiError::bad_request)?;
+    if !state.gateway_token_hashes.contains_key(&request.gateway_id) {
+        return Err(ApiError::unavailable());
+    }
 
     let database = state.database.clone();
     let command_key = state.command_signing_key.clone();
@@ -584,85 +590,6 @@ fn register_in_database(
         registration_token,
         poll_after_secs: 2,
     })
-}
-
-fn allocate_addresses(
-    transaction: &Transaction<'_>,
-    gateway: &freedom_config::Gateway,
-) -> Result<(String, String), ControlPlaneError> {
-    let ipv4_network: Ipv4Net = gateway
-        .client_ipv4_network
-        .parse()
-        .map_err(|_| ControlPlaneError::Invalid)?;
-    let ipv6_network: Ipv6Net = gateway
-        .client_ipv6_prefix
-        .parse()
-        .map_err(|_| ControlPlaneError::Invalid)?;
-    let server_ipv4: Ipv4Addr = gateway
-        .server_ipv4_address
-        .parse()
-        .map_err(|_| ControlPlaneError::Invalid)?;
-    let server_ipv6: Ipv6Addr = gateway
-        .server_ipv6_address
-        .parse()
-        .map_err(|_| ControlPlaneError::Invalid)?;
-
-    let mut used_ipv4 = HashSet::new();
-    let mut used_ipv6 = HashSet::new();
-    {
-        let mut statement = transaction
-            .prepare(
-                "SELECT ipv4_address, ipv6_address FROM peers
-                 WHERE gateway_id = ?1 AND status IN ('pending','active','revocation_pending')",
-            )
-            .map_err(|_| ControlPlaneError::Database)?;
-        let rows = statement
-            .query_map([&gateway.id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|_| ControlPlaneError::Database)?;
-        for row in rows {
-            let (ipv4, ipv6) = row.map_err(|_| ControlPlaneError::Database)?;
-            used_ipv4.insert(ipv4);
-            used_ipv6.insert(ipv6);
-        }
-    }
-
-    let mut selected_ipv4 = None;
-    let start = u32::from(ipv4_network.network()).saturating_add(1);
-    let end = u32::from(ipv4_network.broadcast());
-    for candidate in start..end {
-        let address = Ipv4Addr::from(candidate);
-        let text = address.to_string();
-        if address != server_ipv4 && !used_ipv4.contains(&text) {
-            selected_ipv4 = Some(text);
-            break;
-        }
-    }
-
-    let mut selected_ipv6 = None;
-    let base = u128::from(ipv6_network.network());
-    for offset in 1..=MAX_ALLOC_CANDIDATES {
-        let Some(raw) = base.checked_add(offset) else {
-            break;
-        };
-        let address = Ipv6Addr::from(raw);
-        let text = address.to_string();
-        if ipv6_network.contains(&address)
-            && address != server_ipv6
-            && !address.is_unspecified()
-            && !address.is_multicast()
-            && !used_ipv6.contains(&text)
-        {
-            selected_ipv6 = Some(text);
-            break;
-        }
-    }
-
-    match (selected_ipv4, selected_ipv6) {
-        (Some(ipv4), Some(ipv6)) => Ok((ipv4, ipv6)),
-        _ => Err(ControlPlaneError::NoAddresses),
-    }
 }
 
 fn next_gateway_sequence(
