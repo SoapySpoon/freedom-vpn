@@ -7,9 +7,10 @@ in the current workspace. All other crates retain forbid(unsafe_code).
 The wrapper calls the documented Windows DPAPI APIs and manages their
 LocalAlloc-owned output buffers.
 
-The wrapper is a compatibility primitive, not a complete key store. It does
-not create protected directories, set file ACLs, install a Windows service,
-or invoke WireGuard.
+The DPAPI wrapper is a compatibility primitive, not a complete key store. A
+separate windows-storage crate creates a ProgramData configuration directory
+with a protected DACL and writes encrypted blobs only. Neither crate installs
+a Windows service or invokes WireGuard.
 
 ## Compatibility contract
 
@@ -53,9 +54,10 @@ the official WireGuard binary; that remains a separate integration test.
 ## Important limitations
 
 DPAPI protects data according to the current Windows account and machine
-context. It is not a substitute for restrictive filesystem ACLs. An
-encrypted configuration file must still be stored in a directory that
-untrusted local users cannot read, replace, or redirect.
+context. It is not a substitute for restrictive filesystem ACLs. The windows-storage primitive applies a protected DACL granting access only to
+Local System and Built-in Administrators, sets Local System as directory owner,
+and rejects reparse points. It must be invoked by the Local System service;
+its behavior still requires real Windows ACL and adversarial testing.
 
 The DPAPI wrapper must not be used from an interactive user's process if the
 result is intended for a Local System tunnel service. A user-scope blob from
