@@ -109,10 +109,9 @@ fn validate_client_frame(frame: &ClientFrame) -> Result<(), IpcError> {
 }
 
 fn validate_server_frame(frame: &ServerFrame) -> Result<(), IpcError> {
-    if frame.version != PROTOCOL_VERSION || frame.request_id == 0 {
-        return Err(IpcError::InvalidFrame("unsupported version or invalid request ID".into()));
-    }
-    Ok(())
+    frame
+        .validate()
+        .map_err(|error| IpcError::InvalidFrame(format!("{error:?}")))
 }
 
 #[cfg(windows)]
