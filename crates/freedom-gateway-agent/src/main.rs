@@ -27,7 +27,7 @@ mod agent {
     const MAX_CONFIG_BYTES: u64 = 64 * 1024;
     const MAX_TOKEN_BYTES: u64 = 4096;
     const MAX_BACKOFF_SECS: u64 = 60;
-    const STATE_MAGIC: &str = "FREEDOM-GATEWAY-AGENT-STATE-V1";
+    const STATE_MAGIC: &str = "FREEDOM-GATEWAY-AGENT-STATE-V2";
 
     #[derive(Debug, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -86,6 +86,7 @@ mod agent {
     struct AgentState {
         sequence: u64,
         command_id: Option<String>,
+        result: Option<String>,
     }
 
     impl Default for AgentState {
@@ -93,6 +94,7 @@ mod agent {
             Self {
                 sequence: 0,
                 command_id: None,
+                result: None,
             }
         }
     }
@@ -319,8 +321,9 @@ mod agent {
             let state = load_state(&self.config.state_file)?;
             if command.sequence() == state.sequence {
                 if state.command_id.as_deref() == Some(command.command_id()) {
+                    let result = state.result.as_deref().ok_or(AgentError::StateCorrupt)?;
                     return self
-                        .acknowledge(command.command_id(), command.sequence(), "applied")
+                        .acknowledge(command.command_id(), command.sequence(), result)
                         .await;
                 }
                 return Err(AgentError::SequenceRollback);
@@ -344,6 +347,7 @@ mod agent {
                     &self.config.state_file,
                     command.sequence(),
                     command.command_id(),
+                    "failed",
                 )?;
                 let _ = self
                     .acknowledge(command.command_id(), command.sequence(), "failed")
@@ -355,6 +359,7 @@ mod agent {
                 &self.config.state_file,
                 command.sequence(),
                 command.command_id(),
+                "applied",
             )?;
             self.acknowledge(command.command_id(), command.sequence(), "applied")
                 .await
@@ -461,7 +466,7 @@ mod agent {
         }
         let content = fs::read_to_string(path).map_err(|_| AgentError::Io)?;
         let lines = content.lines().collect::<Vec<_>>();
-        if lines.len() != 3 || lines[0] != STATE_MAGIC {
+        if lines.len() != 4 || lines[0] != STATE_MAGIC {
             return Err(AgentError::StateCorrupt);
         }
         let sequence = lines[1].parse::<u64>().map_err(|_| AgentError::StateCorrupt)?;
@@ -472,10 +477,15 @@ mod agent {
         } else {
             return Err(AgentError::StateCorrupt);
         };
+        let result = match lines[3] {
+            "applied" | "failed" if sequence > 0 => Some(lines[3].to_owned()),
+            "-" if sequence == 0 => None,
+            _ => return Err(AgentError::StateCorrupt),
+        };
         if (sequence == 0) != command_id.is_none() || !content.ends_with('\n') {
             return Err(AgentError::StateCorrupt);
         }
-        Ok(AgentState { sequence, command_id })
+        Ok(AgentState { sequence, command_id, result })
     }
 
     fn valid_command_id(value: &str) -> bool {
@@ -485,8 +495,16 @@ mod agent {
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     }
 
-    fn save_state(path: &Path, sequence: u64, command_id: &str) -> Result<(), AgentError> {
-        if sequence == 0 || !valid_command_id(command_id) {
+    fn save_state(
+        path: &Path,
+        sequence: u64,
+        command_id: &str,
+        result: &str,
+    ) -> Result<(), AgentError> {
+        if sequence == 0
+            || !valid_command_id(command_id)
+            || !matches!(result, "applied" | "failed")
+        {
             return Err(AgentError::StateCorrupt);
         }
         let parent = path.parent().ok_or(AgentError::InvalidConfiguration)?;
@@ -511,7 +529,7 @@ mod agent {
             Err(_) => return Err(AgentError::Io),
         }
 
-        let content = format!("{STATE_MAGIC}\n{sequence}\n{command_id}\n");
+        let content = format!("{STATE_MAGIC}\n{sequence}\n{command_id}\n{result}\n");
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
