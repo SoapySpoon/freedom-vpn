@@ -36,7 +36,7 @@ pub enum OrchestratorError {
     InvalidTransition(TransitionError),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct RequestSession {
     last_request_id: u64,
 }
