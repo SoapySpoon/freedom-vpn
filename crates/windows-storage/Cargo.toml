@@ -10,6 +10,7 @@ description = "ACL-restricted storage for WireGuard DPAPI configuration blobs"
 freedom-windows-dpapi = { path = "../windows-dpapi" }
 freedom-wireguard-config = { path = "../freedom-wireguard-config" }
 freedom-secrets = { path = "../freedom-secrets" }
+zeroize.workspace = true
 
 [lints]
 workspace = true
