@@ -50,6 +50,7 @@ pub enum ConfigError {
     UnsupportedSchemaVersion(u32),
     NoGateways,
     TooManyGateways,
+    NoDnsServers,
     InvalidIdentifier(String),
     DuplicateGatewayId(String),
     InvalidGatewayName(String),
@@ -86,6 +87,9 @@ impl ClientConfig {
         }
         if self.gateways.len() > MAX_GATEWAYS {
             return Err(ConfigError::TooManyGateways);
+        }
+        if self.dns_servers.is_empty() {
+            return Err(ConfigError::NoDnsServers);
         }
         if self.dns_servers.len() > MAX_DNS_SERVERS {
             return Err(ConfigError::TooManyDnsServers);
@@ -186,6 +190,15 @@ mod tests {
     fn parses_valid_configuration() {
         let config = ClientConfig::parse(VALID).expect("valid configuration");
         assert_eq!(config.default_gateway().unwrap().id, "test-gateway");
+    }
+
+    #[test]
+    fn rejects_missing_dns_servers() {
+        let input = VALID.replace(
+            "\"dns_servers\": [\"1.1.1.1\", \"2606:4700:4700::1111\"],",
+            "\"dns_servers\": [],"
+        );
+        assert_eq!(ClientConfig::parse(&input), Err(ConfigError::NoDnsServers));
     }
 
     #[test]
