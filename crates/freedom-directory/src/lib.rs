@@ -439,8 +439,8 @@ mod tests {
     fn rejects_unknown_payload_fields_even_with_valid_signature() {
         let key = root_key();
         let payload = PAYLOAD.replace(
-            "\"schema_version\": 2,",
-            "\"schema_version\": 2, \"unexpected\": true,"
+            "\"schema_version\": 3,",
+            "\"schema_version\": 3, \"unexpected\": true,"
         );
         let envelope = signed_envelope(&payload, &key);
         assert!(matches!(
