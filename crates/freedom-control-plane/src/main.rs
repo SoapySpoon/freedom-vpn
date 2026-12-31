@@ -407,12 +407,14 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
     )
     .map_err(|_| "signed gateway directory verification failed")?;
     {
+        let sequence = i64::try_from(directory.sequence())
+            .map_err(|_| "directory sequence exceeds supported storage range")?;
         let connection = database.lock().map_err(|_| "database lock failed")?;
         connection
             .execute(
                 "INSERT INTO metadata(key, value) VALUES ('directory_sequence', ?1)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [directory.sequence() as i64],
+                [sequence],
             )
             .map_err(|_| "directory sequence state could not be persisted")?;
     }
