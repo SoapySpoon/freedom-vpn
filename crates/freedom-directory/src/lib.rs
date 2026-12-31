@@ -52,6 +52,7 @@ pub enum DirectoryError {
     SignatureVerificationFailed,
     InvalidPayload(String),
     UnsupportedSchemaVersion(u32),
+    InvalidSequence,
     InvalidTimeWindow,
     NotYetValid,
     Expired,
@@ -131,6 +132,9 @@ fn validate_payload(
             payload.schema_version,
         ));
     }
+    if payload.sequence == 0 {
+        return Err(DirectoryError::InvalidSequence);
+    }
     if payload.sequence < minimum_sequence {
         return Err(DirectoryError::Rollback {
             received: payload.sequence,
@@ -153,9 +157,8 @@ fn validate_payload(
     let default_gateway = payload
         .gateways
         .first()
-        .ok_or(DirectoryError::InvalidTimeWindow)?
-        .id
-        .clone();
+        .map(|gateway| gateway.id.clone())
+        .unwrap_or_default();
     let config = ClientConfig {
         schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
         default_gateway,
