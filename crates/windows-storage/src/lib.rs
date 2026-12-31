@@ -1,0 +1,285 @@
+#![forbid(unsafe_code)]
+
+//! Protected storage for WireGuard-compatible DPAPI configuration blobs.
+//!
+//! On Windows, the store creates a ProgramData directory with a protected
+//! DACL granting access only to Local System and Built-in Administrators.
+//! It writes encrypted .conf.dpapi blobs only; plaintext is never written by
+//! this crate. The caller must run as Local System for DPAPI compatibility
+//! with the official WireGuard tunnel service.
+
+use freedom_windows_dpapi::{protect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    UnsupportedPlatform,
+    InvalidProgramDataPath,
+    InvalidTunnelName,
+    ReparsePoint,
+    Io(String),
+    AclCommandFailed(Option<i32>),
+    ConfigAlreadyExists,
+    ConfigMissing,
+    ConfigTooLarge,
+    Dpapi(DpapiError),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedPlatform => formatter.write_str("protected config storage is Windows-only"),
+            Self::InvalidProgramDataPath => formatter.write_str("invalid ProgramData path"),
+            Self::InvalidTunnelName => formatter.write_str("invalid tunnel name"),
+            Self::ReparsePoint => formatter.write_str("reparse points are not allowed in protected storage"),
+            Self::Io(message) => write!(formatter, "protected storage I/O failed: {message}"),
+            Self::AclCommandFailed(code) => write!(formatter, "failed to apply protected ACL (exit code {code:?})"),
+            Self::ConfigAlreadyExists => formatter.write_str("protected tunnel configuration already exists"),
+            Self::ConfigMissing => formatter.write_str("protected tunnel configuration does not exist"),
+            Self::ConfigTooLarge => formatter.write_str("protected tunnel configuration exceeds the size limit"),
+            Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<DpapiError> for StoreError {
+    fn from(error: DpapiError) -> Self {
+        Self::Dpapi(error)
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{Read, Write};
+    use std::os::windows::fs::MetadataExt;
+    use std::process::Command;
+
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    const SYSTEM_SID: &str = "*S-1-5-18:(OI)(CI)F";
+    const ADMINISTRATORS_SID: &str = "*S-1-5-32-544:(OI)(CI)F";
+
+    pub struct ProtectedConfigStore {
+        directory: PathBuf,
+    }
+
+    impl ProtectedConfigStore {
+        /// Create or secure the per-machine configuration directory.
+        /// This must be called by the Local System service, not the UI.
+        pub fn new() -> Result<Self, StoreError> {
+            let program_data = std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+
+            if !program_data.is_absolute() {
+                return Err(StoreError::InvalidProgramDataPath);
+            }
+            reject_reparse_point(&program_data)?;
+
+            let app_directory = program_data.join("FREEDOM");
+            ensure_directory(&app_directory)?;
+            apply_restricted_acl(&app_directory)?;
+
+            let directory = app_directory.join("Configurations");
+            ensure_directory(&directory)?;
+            apply_restricted_acl(&directory)?;
+
+            Ok(Self { directory })
+        }
+
+        /// Encrypt and atomically create a new tunnel configuration file.
+        /// Existing files are never overwritten implicitly.
+        pub fn write_config(
+            &self,
+            tunnel_name: &str,
+            plaintext_config: &[u8],
+        ) -> Result<PathBuf, StoreError> {
+            validate_tunnel_name(tunnel_name)?;
+            if plaintext_config.is_empty() || plaintext_config.len() > freedom_windows_dpapi::MAX_CONFIG_BYTES {
+                return Err(StoreError::ConfigTooLarge);
+            }
+
+            let encrypted = protect_for_wireguard(plaintext_config, tunnel_name)?;
+            if encrypted.len() > MAX_ENCRYPTED_BYTES {
+                return Err(StoreError::ConfigTooLarge);
+            }
+
+            let path = self.config_path(tunnel_name)?;
+            let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(StoreError::ConfigAlreadyExists);
+                }
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+
+            if let Err(error) = file.write_all(&encrypted).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return Err(StoreError::Io(error.to_string()));
+            }
+
+            Ok(path)
+        }
+
+        /// Read only the encrypted DPAPI blob. Plaintext decryption remains
+        /// the responsibility of the privileged tunnel integration.
+        pub fn read_encrypted_config(&self, tunnel_name: &str) -> Result<Vec<u8>, StoreError> {
+            let path = self.config_path(tunnel_name)?;
+            reject_reparse_point(&path)?;
+            let metadata = fs::metadata(&path).map_err(map_not_found)?;
+            if !metadata.is_file() || metadata.len() as usize > MAX_ENCRYPTED_BYTES {
+                return Err(StoreError::ConfigTooLarge);
+            }
+
+            let mut file = File::open(&path).map_err(map_not_found)?;
+            let mut encrypted = Vec::with_capacity(metadata.len() as usize);
+            file.take((MAX_ENCRYPTED_BYTES + 1) as u64)
+                .read_to_end(&mut encrypted)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            if encrypted.is_empty() || encrypted.len() > MAX_ENCRYPTED_BYTES {
+                return Err(StoreError::ConfigTooLarge);
+            }
+            Ok(encrypted)
+        }
+
+        /// Remove the encrypted file after the tunnel service has stopped.
+        pub fn remove_config(&self, tunnel_name: &str) -> Result<(), StoreError> {
+            let path = self.config_path(tunnel_name)?;
+            reject_reparse_point(&path)?;
+            fs::remove_file(&path).map_err(map_not_found)
+        }
+
+        fn config_path(&self, tunnel_name: &str) -> Result<PathBuf, StoreError> {
+            validate_tunnel_name(tunnel_name)?;
+            Ok(self.directory.join(format!("{tunnel_name}.conf.dpapi")))
+        }
+    }
+
+    fn ensure_directory(path: &Path) -> Result<(), StoreError> {
+        match fs::create_dir(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(StoreError::Io(error.to_string())),
+        }
+        reject_reparse_point(path)?;
+        if !fs::metadata(path)
+            .map_err(|error| StoreError::Io(error.to_string()))?
+            .is_dir()
+        {
+            return Err(StoreError::InvalidProgramDataPath);
+        }
+        Ok(())
+    }
+
+    fn reject_reparse_point(path: &Path) -> Result<(), StoreError> {
+        let metadata = fs::symlink_metadata(path)
+            .map_err(|error| StoreError::Io(error.to_string()))?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(StoreError::ReparsePoint);
+        }
+        Ok(())
+    }
+
+    fn apply_restricted_acl(path: &Path) -> Result<(), StoreError> {
+        let system_root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let icacls = system_root.join("System32").join("icacls.exe");
+        let output = Command::new(icacls)
+            .arg(path)
+            .arg("/inheritance:r")
+            .arg("/grant:r")
+            .arg(SYSTEM_SID)
+            .arg(ADMINISTRATORS_SID)
+            .output()
+            .map_err(|error| StoreError::Io(error.to_string()))?;
+
+        if !output.status.success() {
+            return Err(StoreError::AclCommandFailed(output.status.code()));
+        }
+        Ok(())
+    }
+
+    fn map_not_found(error: std::io::Error) -> StoreError {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            StoreError::ConfigMissing
+        } else {
+            StoreError::Io(error.to_string())
+        }
+    }
+
+    fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
+        if name.is_empty()
+            || name.len() > freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err(StoreError::InvalidTunnelName);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub use imp::ProtectedConfigStore;
+
+#[cfg(not(windows))]
+pub struct ProtectedConfigStore;
+
+#[cfg(not(windows))]
+impl ProtectedConfigStore {
+    pub fn new() -> Result<Self, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn write_config(
+        &self,
+        _tunnel_name: &str,
+        _plaintext_config: &[u8],
+    ) -> Result<PathBuf, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn read_encrypted_config(&self, _tunnel_name: &str) -> Result<Vec<u8>, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn remove_config(&self, _tunnel_name: &str) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tunnel_names_are_safe_file_name_components() {
+        assert!(valid_name_for_test("freedom-1"));
+        assert!(!valid_name_for_test("../freedom"));
+        assert!(!valid_name_for_test(""));
+    }
+
+    fn valid_name_for_test(name: &str) -> bool {
+        !name.is_empty()
+            && name.len() <= freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn protected_store_is_unavailable_off_windows() {
+        assert!(matches!(
+            ProtectedConfigStore::new(),
+            Err(StoreError::UnsupportedPlatform)
+        ));
+    }
+}
