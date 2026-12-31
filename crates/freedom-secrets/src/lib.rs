@@ -105,34 +105,34 @@ mod tests {
 
     #[test]
     fn rejects_invalid_base64() {
-        assert_eq!(
+        assert!(matches!(
             PrivateKey::from_base64("not-base64"),
             Err(PrivateKeyError::InvalidBase64)
-        );
+        ));
     }
 
     #[test]
     fn rejects_wrong_key_length() {
-        assert_eq!(
+        assert!(matches!(
             PrivateKey::from_base64("AQ=="),
             Err(PrivateKeyError::InvalidLength)
-        );
+        ));
     }
 
     #[test]
     fn rejects_all_zero_key() {
         let zero_key = STANDARD.encode([0_u8; WIREGUARD_KEY_BYTES]);
-        assert_eq!(
+        assert!(matches!(
             PrivateKey::from_base64(&zero_key),
             Err(PrivateKeyError::AllZero)
-        );
+        ));
     }
 
     #[test]
     fn rejects_non_canonical_base64() {
-        assert_eq!(
+        assert!(matches!(
             PrivateKey::from_base64("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"),
             Err(PrivateKeyError::InvalidBase64)
-        );
+        ));
     }
 }
