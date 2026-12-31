@@ -29,6 +29,7 @@ pub enum WireGuardError {
     OutputTooLarge,
     InvalidHandshakeOutput,
     PeerNotConfigured,
+    InvalidAllowedIps,
     HandshakeMissing,
     HandshakeFromFuture,
     HandshakeStale {
@@ -53,6 +54,7 @@ impl fmt::Display for WireGuardError {
             Self::OutputTooLarge => formatter.write_str("WireGuard command output exceeds the size limit"),
             Self::InvalidHandshakeOutput => formatter.write_str("wg.exe returned invalid handshake output"),
             Self::PeerNotConfigured => formatter.write_str("expected gateway peer is not configured in the tunnel"),
+            Self::InvalidAllowedIps => formatter.write_str("tunnel does not have the required full-tunnel IPv4 and IPv6 routes"),
             Self::HandshakeMissing => formatter.write_str("no handshake has been recorded for the gateway"),
             Self::HandshakeFromFuture => formatter.write_str("gateway handshake timestamp is in the future"),
             Self::HandshakeStale { age_secs, maximum_age_secs } => {
@@ -67,6 +69,13 @@ impl std::error::Error for WireGuardError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandshakeEvidence {
     pub public_key: String,
+    pub last_handshake_unix_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FullTunnelEvidence {
+    pub public_key: String,
+    pub allowed_ips: Vec<String>,
     pub last_handshake_unix_secs: u64,
 }
 
@@ -196,6 +205,67 @@ impl WireGuardCli {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
+    /// Verify exactly one configured peer with both default routes, then
+    /// verify its handshake freshness. This is the configuration shape that
+    /// activates the official WireGuard for Windows native WFP kill switch.
+    #[cfg(windows)]
+    pub fn verify_full_tunnel(
+        &self,
+        tunnel_name: &str,
+        expected_public_key: &str,
+        now_unix_secs: u64,
+        maximum_age_secs: u64,
+    ) -> Result<FullTunnelEvidence, WireGuardError> {
+        use std::process::Command;
+
+        validate_tunnel_name(tunnel_name)?;
+        let output = Command::new(&self.wg_exe)
+            .arg("show")
+            .arg(tunnel_name)
+            .arg("allowed-ips")
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+        if !output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wg.exe",
+                exit_code: output.status.code(),
+            });
+        }
+        if output.stdout.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
+            return Err(WireGuardError::OutputTooLarge);
+        }
+        let allowed_ips_output = std::str::from_utf8(&output.stdout)
+            .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
+        let allowed_ips = verify_full_tunnel_allowed_ips(
+            allowed_ips_output,
+            expected_public_key,
+        )?;
+        let handshake = self.verify_peer_handshake(
+            tunnel_name,
+            expected_public_key,
+            now_unix_secs,
+            maximum_age_secs,
+        )?;
+
+        Ok(FullTunnelEvidence {
+            public_key: handshake.public_key,
+            allowed_ips,
+            last_handshake_unix_secs: handshake.last_handshake_unix_secs,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub fn verify_full_tunnel(
+        &self,
+        _tunnel_name: &str,
+        _expected_public_key: &str,
+        _now_unix_secs: u64,
+        _maximum_age_secs: u64,
+    ) -> Result<FullTunnelEvidence, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
     /// Confirm that the expected peer has a recent handshake. This verifies
     /// peer configuration and handshake freshness only; it does not verify
     /// routes, DNS, firewall policy, or leak protection.
@@ -267,6 +337,44 @@ fn protected_config_directory() -> Result<PathBuf, WireGuardError> {
     }
 
     fs::canonicalize(&config_directory).map_err(|_| WireGuardError::InvalidConfigPath)
+}
+
+pub fn verify_full_tunnel_allowed_ips(
+    output: &str,
+    expected_public_key: &str,
+) -> Result<Vec<String>, WireGuardError> {
+    if output.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
+        return Err(WireGuardError::OutputTooLarge);
+    }
+
+    let mut lines = output.lines();
+    let line = lines.next().ok_or(WireGuardError::PeerNotConfigured)?;
+    if lines.next().is_some() {
+        return Err(WireGuardError::InvalidAllowedIps);
+    }
+
+    let (public_key, allowed_text) = line
+        .split_once('\t')
+        .or_else(|| line.split_once(' '))
+        .ok_or(WireGuardError::InvalidHandshakeOutput)?;
+    if public_key != expected_public_key {
+        return Err(WireGuardError::PeerNotConfigured);
+    }
+
+    let mut allowed_ips = allowed_text
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    allowed_ips.sort();
+
+    let mut expected = vec!["0.0.0.0/0".to_owned(), "::/0".to_owned()];
+    expected.sort();
+    if allowed_ips != expected {
+        return Err(WireGuardError::InvalidAllowedIps);
+    }
+    Ok(allowed_ips)
 }
 
 pub fn verify_peer_handshake(
@@ -360,6 +468,42 @@ mod tests {
 
     const PEER_A: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
     const PEER_B: &str = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+
+    #[test]
+    fn accepts_exact_full_tunnel_routes_for_one_peer() {
+        let output = format!("{PEER_A}\\t0.0.0.0/0, ::/0\\n");
+        assert_eq!(
+            verify_full_tunnel_allowed_ips(&output, PEER_A).unwrap(),
+            vec!["0.0.0.0/0", "::/0"]
+        );
+    }
+
+    #[test]
+    fn rejects_missing_ipv6_default_route() {
+        let output = format!("{PEER_A}\\t0.0.0.0/0\\n");
+        assert_eq!(
+            verify_full_tunnel_allowed_ips(&output, PEER_A),
+            Err(WireGuardError::InvalidAllowedIps)
+        );
+    }
+
+    #[test]
+    fn rejects_multiple_peers_for_native_kill_switch_assumption() {
+        let output = format!("{PEER_A}\\t0.0.0.0/0, ::/0\\n{PEER_B}\\t10.0.0.0/8\\n");
+        assert_eq!(
+            verify_full_tunnel_allowed_ips(&output, PEER_A),
+            Err(WireGuardError::InvalidAllowedIps)
+        );
+    }
+
+    #[test]
+    fn rejects_allowed_ips_for_wrong_peer() {
+        let output = format!("{PEER_B}\\t0.0.0.0/0, ::/0\\n");
+        assert_eq!(
+            verify_full_tunnel_allowed_ips(&output, PEER_A),
+            Err(WireGuardError::PeerNotConfigured)
+        );
+    }
 
     #[test]
     fn accepts_recent_handshake_for_expected_peer() {
