@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn rejects_missing_default_gateway() {
-        let input = VALID.replace("test-gateway", "missing-gateway");
+        let input = VALID.replace("\"default_gateway\": \"test-gateway\"", "\"default_gateway\": \"missing-gateway\"");
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::DefaultGatewayMissing("missing-gateway".into()))
