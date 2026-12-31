@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use ipnet::IpNet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 pub const MAX_GATEWAYS: usize = 256;
 pub const MAX_DNS_SERVERS: usize = 8;
@@ -32,6 +32,14 @@ pub struct Gateway {
     pub endpoint: String,
     /// Standard Base64 encoding of a 32-byte WireGuard public key.
     pub public_key: String,
+    /// Canonical IPv4 subnet used to allocate client tunnel addresses.
+    pub client_ipv4_network: String,
+    /// Canonical IPv6 prefix used to allocate client tunnel addresses.
+    pub client_ipv6_prefix: String,
+    /// Gateway DNS resolver address on the IPv4 tunnel network.
+    pub server_ipv4_address: String,
+    /// Gateway DNS resolver address on the IPv6 tunnel network.
+    pub server_ipv6_address: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -180,15 +188,19 @@ mod tests {
     use super::*;
 
     const VALID: &str = r#"{
-        "schema_version": 1,
+        "schema_version": 2,
         "default_gateway": "test-gateway",
         "dns_mode": "tunnel_only",
-        "dns_servers": ["1.1.1.1", "2606:4700:4700::1111"],
+        "dns_servers": ["10.8.0.1", "fd00:8::1"],
         "gateways": [{
             "id": "test-gateway",
             "name": "Test Gateway",
             "endpoint": "198.51.100.10:51820",
-            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+            "client_ipv4_network": "10.8.0.0/24",
+            "client_ipv6_prefix": "fd00:8::/64",
+            "server_ipv4_address": "10.8.0.1",
+            "server_ipv6_address": "fd00:8::1"
         }]
     }"#;
 
@@ -201,7 +213,7 @@ mod tests {
     #[test]
     fn rejects_missing_dns_servers() {
         let input = VALID.replace(
-            "\"dns_servers\": [\"1.1.1.1\", \"2606:4700:4700::1111\"],",
+            "\"dns_servers\": [\"10.8.0.1\", \"fd00:8::1\"],",
             "\"dns_servers\": [],"
         );
         assert_eq!(ClientConfig::parse(&input), Err(ConfigError::NoDnsServers));
@@ -219,8 +231,8 @@ mod tests {
     #[test]
     fn rejects_unknown_fields() {
         let input = VALID.replace(
-            "\"schema_version\": 1,",
-            "\"schema_version\": 1, \"unexpected\": true,"
+            "\"schema_version\": 2,",
+            "\"schema_version\": 2, \"unexpected\": true,"
         );
         assert!(matches!(ClientConfig::parse(&input), Err(ConfigError::Json(_))));
     }
