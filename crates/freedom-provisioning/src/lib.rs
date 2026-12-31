@@ -9,7 +9,7 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use freedom_directory::VerifiedDirectory;
 use ipnet::{Ipv4Net, Ipv6Net};
 use serde::{Deserialize, Serialize};
@@ -95,6 +95,9 @@ impl VerifiedClientLease {
         let payload_bytes = STANDARD
             .decode(&envelope.payload)
             .map_err(|_| LeaseError::InvalidBase64)?;
+        if STANDARD.encode(&payload_bytes) != envelope.payload {
+            return Err(LeaseError::InvalidBase64);
+        }
         if payload_bytes.is_empty() || payload_bytes.len() > MAX_LEASE_PAYLOAD_BYTES {
             return Err(LeaseError::PayloadTooLarge);
         }
