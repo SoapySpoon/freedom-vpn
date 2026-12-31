@@ -154,9 +154,9 @@ impl TunnelManager {
         {
             Ok(path) => path,
             Err(error) => {
-                if self.firewall.restore().is_err() {
-                    return Err(RuntimeError::CleanupFailed);
-                }
+                // The encrypted config may already belong to an existing
+                // tunnel. Keep the outbound block until service state is
+                // unambiguously recovered.
                 return Err(RuntimeError::Storage(error));
             }
         };
