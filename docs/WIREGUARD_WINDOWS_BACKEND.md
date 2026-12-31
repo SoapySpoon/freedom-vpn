@@ -67,7 +67,13 @@ policy and verify it with fault-injection tests.
 
 ## Current status
 
-Backend evaluation and a DPAPI compatibility wrapper are implemented, but
-interoperability with the official WireGuard binary is not yet tested. FREEDOM
-VPN does not yet invoke wireguard.exe, install a WireGuard tunnel service,
-create ACL-protected configuration storage, or enforce a Windows kill switch.
+The repository now contains code to generate a full-tunnel configuration,
+store it as a DPAPI blob under a restricted ProgramData DACL, invoke
+wireguard.exe to install/uninstall the tunnel service, and query wg.exe for a
+recent handshake from the expected peer. This code has not yet been compiled
+or run on a real Windows machine, and interoperability with a pinned official
+WireGuard release is not yet verified.
+
+The runtime does not install or verify a Windows kill switch, routes, DNS
+behavior, or IPv4/IPv6 leak protection. It must not be used as a standalone
+VPN client or report Protected until those controls exist and are tested.
