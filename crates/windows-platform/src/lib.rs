@@ -6,6 +6,8 @@
 //! It models the order and verification conditions that a future
 //! privileged networking service must enforce.
 
+use freedom_protocol::ReportedState;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceState {
     Stopped,
@@ -14,6 +16,19 @@ pub enum ServiceState {
     RunningProtected,
     Blocking,
     FailedClosed,
+}
+
+impl From<ServiceState> for ReportedState {
+    fn from(state: ServiceState) -> Self {
+        match state {
+            ServiceState::Stopped => Self::Disconnected,
+            ServiceState::Starting => Self::Connecting,
+            ServiceState::Verifying => Self::Verifying,
+            ServiceState::RunningProtected => Self::Protected,
+            ServiceState::Blocking => Self::Blocked,
+            ServiceState::FailedClosed => Self::Failed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -118,6 +133,22 @@ mod tests {
             ipv6_policy_verified: true,
             endpoint_reachable: true,
         }
+    }
+
+    #[test]
+    fn public_state_mapping_never_confuses_verifying_with_protected() {
+        assert_eq!(
+            ReportedState::from(ServiceState::Verifying),
+            ReportedState::Verifying
+        );
+        assert_eq!(
+            ReportedState::from(ServiceState::RunningProtected),
+            ReportedState::Protected
+        );
+        assert_ne!(
+            ReportedState::from(ServiceState::Verifying),
+            ReportedState::Protected
+        );
     }
 
     #[test]
