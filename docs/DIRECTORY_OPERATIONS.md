@@ -81,9 +81,10 @@ replacement for the signature.
 - Rotate the signing root through a separately authenticated application
   update; do not silently replace the pinned public key.
 
-The verifier's current anti-rollback state is in memory only. The future
-Windows service must persist the highest accepted sequence in protected
-storage before accepting the directory as trusted.
+The Windows runtime now has a protected monotonic sequence store and a
+verification method that persists the accepted sequence before returning a
+verified directory. This code has not yet been run on Windows. The production
+trust root still must be pinned by the signed application release process.
 
 ## Current limitations
 
