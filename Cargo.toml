@@ -11,6 +11,7 @@ members = [
     "crates/windows-dpapi",
     "crates/windows-storage",
     "crates/windows-wireguard",
+    "crates/windows-runtime",
     "crates/windows-platform",
 ]
 
