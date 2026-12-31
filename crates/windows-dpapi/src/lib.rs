@@ -115,11 +115,10 @@ fn validate_tunnel_name(name: &str) -> Result<(), DpapiError> {
 mod imp {
     use super::*;
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
     use windows_sys::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN,
     };
-    use windows_sys::Win32::System::Memory::LocalFree;
 
     struct LocalBuffer {
         pointer: *mut u8,
