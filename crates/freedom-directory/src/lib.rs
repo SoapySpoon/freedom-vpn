@@ -272,10 +272,7 @@ mod tests {
     #[test]
     fn rejects_empty_gateway_list() {
         let key = root_key();
-        let payload = PAYLOAD.replace(
-            "\"gateways\": [{",
-            "\"gateways\": []"
-        );
+        let payload = r#"{"schema_version":1,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
         let envelope = signed_envelope(&payload, &key);
         assert_eq!(
             VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
