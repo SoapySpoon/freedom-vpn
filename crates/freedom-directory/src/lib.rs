@@ -167,6 +167,14 @@ impl VerifiedDirectory {
         self.payload.sequence
     }
 
+    /// Return a gateway only from this signature-verified directory.
+    pub fn gateway(&self, gateway_id: &str) -> Option<&Gateway> {
+        self.payload
+            .gateways
+            .iter()
+            .find(|gateway| gateway.id == gateway_id)
+    }
+
     /// Build a client configuration from this already verified directory.
     /// The selected gateway becomes the default, and the signed DNS resolver
     /// list is carried into the generated WireGuard configuration.
