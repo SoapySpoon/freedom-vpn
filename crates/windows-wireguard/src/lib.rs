@@ -315,9 +315,88 @@ impl WireGuardCli {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
-    /// Verify exactly one configured peer with both default routes, then
-    /// verify its handshake freshness. This is the configuration shape that
-    /// activates the official WireGuard for Windows native WFP kill switch.
+    /// Inspect the active tunnel's single-peer full-tunnel routes, local
+    /// interface public key, and recent handshake from the expected gateway.
+    #[cfg(windows)]
+    pub fn inspect_full_tunnel(
+        &self,
+        tunnel_name: &str,
+        expected_peer_public_key: &str,
+        now_unix_secs: u64,
+        maximum_age_secs: u64,
+    ) -> Result<FullTunnelEvidence, WireGuardError> {
+        use std::process::Command;
+
+        validate_tunnel_name(tunnel_name)?;
+        let allowed_output = Command::new(&self.wg_exe)
+            .arg("show")
+            .arg(tunnel_name)
+            .arg("allowed-ips")
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        if !allowed_output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wg.exe",
+                exit_code: allowed_output.status.code(),
+            });
+        }
+        if allowed_output.stdout.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
+            return Err(WireGuardError::OutputTooLarge);
+        }
+        let allowed_text = std::str::from_utf8(&allowed_output.stdout)
+            .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
+        let allowed_ips =
+            verify_full_tunnel_allowed_ips(allowed_text, expected_peer_public_key)?;
+
+        let interface_output = Command::new(&self.wg_exe)
+            .arg("show")
+            .arg(tunnel_name)
+            .arg("public-key")
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        if !interface_output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wg.exe",
+                exit_code: interface_output.status.code(),
+            });
+        }
+        if interface_output.stdout.len() > 128 {
+            return Err(WireGuardError::OutputTooLarge);
+        }
+        let interface_text = std::str::from_utf8(&interface_output.stdout)
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
+        let interface_public_key = PublicKey::from_base64(interface_text.trim())
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?
+            .to_base64();
+
+        let handshake = self.verify_peer_handshake(
+            tunnel_name,
+            expected_peer_public_key,
+            now_unix_secs,
+            maximum_age_secs,
+        )?;
+
+        Ok(FullTunnelEvidence {
+            interface_public_key,
+            peer_public_key: handshake.public_key,
+            allowed_ips,
+            last_handshake_unix_secs: handshake.last_handshake_unix_secs,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub fn inspect_full_tunnel(
+        &self,
+        _tunnel_name: &str,
+        _expected_peer_public_key: &str,
+        _now_unix_secs: u64,
+        _maximum_age_secs: u64,
+    ) -> Result<FullTunnelEvidence, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Verify that the active interface key matches the private key held by
+    /// the local FREEDOM service.
     #[cfg(windows)]
     pub fn verify_full_tunnel(
         &self,
@@ -327,67 +406,16 @@ impl WireGuardCli {
         now_unix_secs: u64,
         maximum_age_secs: u64,
     ) -> Result<FullTunnelEvidence, WireGuardError> {
-        use std::process::Command;
-
-        validate_tunnel_name(tunnel_name)?;
-        let output = Command::new(&self.wg_exe)
-            .arg("show")
-            .arg(tunnel_name)
-            .arg("allowed-ips")
-            .output()
-            .map_err(|error| WireGuardError::Io(error.to_string()))?;
-
-        if !output.status.success() {
-            return Err(WireGuardError::CommandFailed {
-                tool: "wg.exe",
-                exit_code: output.status.code(),
-            });
-        }
-        if output.stdout.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
-            return Err(WireGuardError::OutputTooLarge);
-        }
-        let allowed_ips_output = std::str::from_utf8(&output.stdout)
-            .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
-        let allowed_ips = verify_full_tunnel_allowed_ips(
-            allowed_ips_output,
-            expected_peer_public_key,
-        )?;
-        let interface_key_output = Command::new(&self.wg_exe)
-            .arg("show")
-            .arg(tunnel_name)
-            .arg("public-key")
-            .output()
-            .map_err(|error| WireGuardError::Io(error.to_string()))?;
-        if !interface_key_output.status.success() {
-            return Err(WireGuardError::CommandFailed {
-                tool: "wg.exe",
-                exit_code: interface_key_output.status.code(),
-            });
-        }
-        if interface_key_output.stdout.len() > 128 {
-            return Err(WireGuardError::OutputTooLarge);
-        }
-        let interface_key_text = std::str::from_utf8(&interface_key_output.stdout)
-            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
-        let interface_key = PublicKey::from_base64(interface_key_text.trim())
-            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?
-            .to_base64();
-        if interface_key != expected_interface_public_key {
-            return Err(WireGuardError::InterfaceIdentityMismatch);
-        }
-        let handshake = self.verify_peer_handshake(
+        let evidence = self.inspect_full_tunnel(
             tunnel_name,
             expected_peer_public_key,
             now_unix_secs,
             maximum_age_secs,
         )?;
-
-        Ok(FullTunnelEvidence {
-            interface_public_key: interface_key,
-            peer_public_key: handshake.public_key,
-            allowed_ips,
-            last_handshake_unix_secs: handshake.last_handshake_unix_secs,
-        })
+        if evidence.interface_public_key != expected_interface_public_key {
+            return Err(WireGuardError::InterfaceIdentityMismatch);
+        }
+        Ok(evidence)
     }
 
     #[cfg(not(windows))]
