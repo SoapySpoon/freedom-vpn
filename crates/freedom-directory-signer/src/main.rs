@@ -18,6 +18,7 @@ use serde::Serialize;
 use std::env;
 use std::fs::File;
 use std::io::{Read, Write};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
@@ -25,7 +26,6 @@ const SIGNING_CONTEXT: &[u8] = b"FREEDOM VPN gateway directory v1\0";
 const MAX_KEY_FILE_BYTES: u64 = 32;
 
 #[derive(Serialize)]
-#[serde(deny_unknown_fields)]
 struct SignedEnvelope {
     payload: String,
     signature: String,
@@ -44,8 +44,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: freedom-directory-sign <payload.json> <offline-signing-key.raw>".into());
     }
 
-    let payload_path = &arguments[0];
-    let key_path = &arguments[1];
+    let payload_path = Path::new(&arguments[0]);
+    let key_path = Path::new(&arguments[1]);
 
     let metadata = std::fs::metadata(key_path)?;
     if metadata.len() != MAX_KEY_FILE_BYTES {
@@ -62,7 +62,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut key_file = File::open(key_path)?;
     let mut key_bytes = Zeroizing::new([0_u8; 32]);
     key_file.read_exact(&mut *key_bytes)?;
-    let signing_key = SigningKey::from_bytes(&key_bytes);
+    let signing_key = SigningKey::from_bytes(&*key_bytes);
 
     let payload_bytes = std::fs::read(payload_path)?;
     if payload_bytes.is_empty() || payload_bytes.len() > MAX_PAYLOAD_BYTES {
