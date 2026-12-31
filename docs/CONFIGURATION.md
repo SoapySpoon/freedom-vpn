@@ -13,12 +13,15 @@ Configuration is untrusted input. Applications must use
 `ClientConfig::parse` rather than deserializing configuration independently.
 The parser rejects unknown fields and then validates semantic constraints.
 
-- Only schema version 1 is accepted.
+- Only schema version 2 is accepted.
 - Gateway IDs are 1–48 ASCII letters, digits, underscores, or hyphens.
 - Gateway IDs must be unique.
 - Gateway names must be non-empty and at most 80 bytes.
 - Endpoints must be IP-literal socket addresses with a non-zero port.
-- At least one and at most eight DNS server entries are required; each must be an IP literal and cannot be unspecified, multicast, or loopback.
+- Every gateway must publish canonical IPv4 client subnet and IPv6 client prefix values, plus its own IPv4 and IPv6 DNS/server addresses.
+- The gateway DNS addresses must be valid host addresses inside the corresponding client tunnel networks.
+- Client tunnel networks for different gateways must not overlap.
+- At least one and at most eight DNS server entries are required; each must exactly match one of the selected default gateway's signed DNS/server addresses.
 - The configured default gateway must exist in the gateway list.
 - WireGuard public keys must be canonical standard Base64 encoding of 32
   non-zero bytes.
