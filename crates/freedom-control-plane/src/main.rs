@@ -378,6 +378,23 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
         return Err("control plane must bind to loopback behind a TLS reverse proxy");
     }
 
+    let database = Arc::new(Mutex::new(initialize_database(&config.database_path)?));
+    let minimum_directory_sequence = {
+        let connection = database.lock().map_err(|_| "database lock failed")?;
+        let stored: Option<i64> = connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key = 'directory_sequence'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| "directory sequence state is invalid")?;
+        match stored {
+            Some(value) => u64::try_from(value).map_err(|_| "directory sequence state is invalid")?,
+            None => 1,
+        }
+    };
+
     let directory_bytes = read_owner_only_file(&config.directory_envelope_path, MAX_DIRECTORY_BYTES)?;
     let directory_envelope = String::from_utf8(directory_bytes.to_vec())
         .map_err(|_| "invalid directory envelope")?;
@@ -386,9 +403,19 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
         &directory_envelope,
         &directory_root,
         unix_time_now(),
-        1,
+        minimum_directory_sequence,
     )
     .map_err(|_| "signed gateway directory verification failed")?;
+    {
+        let connection = database.lock().map_err(|_| "database lock failed")?;
+        connection
+            .execute(
+                "INSERT INTO metadata(key, value) VALUES ('directory_sequence', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [directory.sequence() as i64],
+            )
+            .map_err(|_| "directory sequence state could not be persisted")?;
+    }
 
     let lease_signing_key = load_signing_key(&config.lease_signing_key_path)?;
     let command_signing_key = load_signing_key(&config.command_signing_key_path)?;
@@ -403,9 +430,8 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
         }
     }
 
-    let database = initialize_database(&config.database_path)?;
     Ok(AppState {
-        database: Arc::new(Mutex::new(database)),
+        database,
         directory: Arc::new(directory),
         directory_envelope: Arc::new(directory_envelope),
         lease_signing_key: Arc::new(lease_signing_key),
