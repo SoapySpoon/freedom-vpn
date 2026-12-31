@@ -120,6 +120,12 @@ impl WireGuardCli {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
+    /// Return the installed official WireGuard executable path for
+    /// narrowly scoped firewall exceptions.
+    pub fn wireguard_executable(&self) -> &Path {
+        &self.wireguard_exe
+    }
+
     /// Install and start a tunnel service using an encrypted .conf.dpapi file.
     /// No plaintext tunnel configuration is passed on the command line.
     #[cfg(windows)]
