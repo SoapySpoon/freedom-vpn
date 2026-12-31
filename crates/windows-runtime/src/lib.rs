@@ -13,7 +13,7 @@
 //! DNS behavior, or end-to-end IPv4/IPv6 leak protection; those remain release
 //! gates and require real-machine testing.
 
-use freedom_config::{ClientConfig, ConfigError};
+use freedom_directory::{DirectoryError, VerifiedDirectory};
 use freedom_secrets::{KeyPair, PrivateKey};
 use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
 use freedom_windows_storage::StoreError;
@@ -33,7 +33,7 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeError {
     UnsupportedPlatform,
-    InvalidConfiguration(ConfigError),
+    Directory(DirectoryError),
     GatewayNotFound,
     InvalidWireGuardConfiguration(WireGuardConfigError),
     Storage(StoreError),
@@ -62,6 +62,12 @@ impl fmt::Display for RuntimeError {
 }
 
 impl std::error::Error for RuntimeError {}
+
+impl From<DirectoryError> for RuntimeError {
+    fn from(error: DirectoryError) -> Self {
+        Self::Directory(error)
+    }
+}
 
 impl From<StoreError> for RuntimeError {
     fn from(error: StoreError) -> Self {
@@ -134,22 +140,18 @@ impl TunnelManager {
     /// handshake, then permit traffic on the tunnel interface.
     pub fn start(
         &self,
-        client: &ClientConfig,
+        directory: &VerifiedDirectory,
         gateway_id: &str,
         private_key: &PrivateKey,
         interface_addresses: &[String],
         mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
-        client
-            .validate()
-            .map_err(RuntimeError::InvalidConfiguration)?;
+        let client = directory.client_config(gateway_id)?;
         let gateway = client
-            .gateways
-            .iter()
-            .find(|gateway| gateway.id == gateway_id)
+            .default_gateway()
             .ok_or(RuntimeError::GatewayNotFound)?;
 
-        let config = generate(client, gateway_id, private_key, interface_addresses, mtu)
+        let config = generate(&client, gateway_id, private_key, interface_addresses, mtu)
             .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
         let client_public_key = self
             .cli
@@ -284,16 +286,12 @@ impl TunnelManager {
     /// the private key; this path needs only the trusted gateway directory.
     pub fn resume(
         &self,
-        client: &ClientConfig,
+        directory: &VerifiedDirectory,
         gateway_id: &str,
     ) -> Result<TunnelHandle, RuntimeError> {
-        client
-            .validate()
-            .map_err(RuntimeError::InvalidConfiguration)?;
+        let client = directory.client_config(gateway_id)?;
         let gateway = client
-            .gateways
-            .iter()
-            .find(|gateway| gateway.id == gateway_id)
+            .default_gateway()
             .ok_or(RuntimeError::GatewayNotFound)?;
 
         self.firewall
@@ -379,7 +377,7 @@ impl TunnelManager {
 
     pub fn start(
         &self,
-        _client: &ClientConfig,
+        _directory: &VerifiedDirectory,
         _gateway_id: &str,
         _private_key: &PrivateKey,
         _interface_addresses: &[String],
@@ -390,7 +388,7 @@ impl TunnelManager {
 
     pub fn resume(
         &self,
-        _client: &ClientConfig,
+        _directory: &VerifiedDirectory,
         _gateway_id: &str,
     ) -> Result<TunnelHandle, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
