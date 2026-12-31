@@ -1,0 +1,13 @@
+[package]
+name = "freedom-windows-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "ACL-restricted storage for WireGuard DPAPI configuration blobs"
+
+[dependencies]
+freedom-windows-dpapi = { path = "../windows-dpapi" }
+
+[lints]
+workspace = true
