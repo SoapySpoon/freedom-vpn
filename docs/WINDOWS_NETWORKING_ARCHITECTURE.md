@@ -9,7 +9,8 @@ not an implemented Windows networking service.
 
 - The desktop application runs without administrator privileges.
 - The core library contains platform-independent connection policy.
-- The Windows platform crate models Windows-specific protection policy.
+- The Windows platform crate models Windows-specific protection policy and
+  enforces legal transitions in an in-memory lifecycle state machine.
 - A future privileged Windows service will be the only component permitted
   to modify system routes, DNS configuration, firewall policy, or tunnel state.
 
@@ -28,8 +29,13 @@ The desktop application must not receive unrestricted administrative access.
 9. Enter the protected state only after every required check passes.
 
 The policy model represents this ordering and requires an explicit successful
-gateway-identity check. It does not execute these operating-system operations
-or authenticate a real WireGuard peer.
+gateway-identity check. Its lifecycle state machine requires the sequence
+Stopped → Starting → Verifying → RunningProtected. It rejects attempts to
+complete verification from any other state. Failed verification transitions
+to FailedClosed; runtime failure enters Blocking before failure completion.
+
+These are in-memory policy decisions only. They do not execute operating-system
+operations or authenticate a real WireGuard peer.
 
 ## Failure policy
 
@@ -39,6 +45,11 @@ If verification fails or the tunnel becomes unhealthy:
 2. Tear down or recover the tunnel as appropriate.
 3. Do not silently fall back to an unprotected connection.
 4. Report an honest failure state to the user.
+
+The lifecycle model requires a Blocking phase before a runtime failure can be
+marked FailedClosed, and before a normal disconnect can finish. The real
+service must only complete these transitions after verifying that the
+corresponding firewall and tunnel operations succeeded.
 
 Recovery must be designed and tested before live firewall integration.
 A broken service must not leave the user permanently without a safe,
