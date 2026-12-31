@@ -106,8 +106,12 @@ browsing, malware, or account identification disappear.
 - No persistent rollback-state storage.
 - No secure private-key generation or integrated Windows-protected key storage. A DPAPI compatibility primitive exists but is not connected to a service or protected configuration store.
 - No Windows named-pipe ACL or caller authentication implementation.
-- No live WireGuard integration, Windows Firewall enforcement, route/DNS
-  manager, or verified IPv4/IPv6 leak protection.
+- The official WireGuard CLI runtime path is implemented but not yet verified on Windows.
+- WireGuard's native WFP kill switch is dynamic-session scoped and does not
+  survive tunnel-service process exit; no separate persistent crash-safe
+  FREEDOM firewall guard exists yet.
+- No authenticated FREEDOM Windows service IPC, route/DNS manager, or verified
+  end-to-end IPv4/IPv6 leak protection.
 - No signed updater or independent security review.
 
 ## Verification requirements
