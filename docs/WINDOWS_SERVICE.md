@@ -21,7 +21,13 @@ The repository now contains:
 
 ## Installation (development build only)
 
-Build the release binary on Windows, then run PowerShell as Administrator:
+Build the release service binary on Windows:
+
+```powershell
+cargo build --release -p freedom-windows-service
+```
+
+Then run PowerShell as Administrator:
 
 ```powershell
 .\scripts\Install-FREEDOM-Service.ps1
@@ -33,7 +39,15 @@ Remove the service with:
 .\scripts\Uninstall-FREEDOM-Service.ps1
 ```
 
-The uninstall script retains ProgramData configuration and recovery state.
+The uninstall script retains ProgramData configuration and recovery state. The service executable remains in Program Files.
+
+The command-line client can query the service:
+
+```powershell
+cargo run --release -p freedom-cli -- status
+```
+
+The `connect` command currently receives `NotConfigured`; it does not start a VPN until the signed-directory trust root and client provisioning flow are integrated.
 The emergency firewall recovery procedure is documented in
 [Persistent Windows Firewall Guard](PERSISTENT_FIREWALL_GUARD.md).
 
