@@ -1,0 +1,295 @@
+#![forbid(unsafe_code)]
+
+//! Generate a minimal full-tunnel WireGuard configuration from validated
+//! gateway configuration and locally held private-key material.
+//!
+//! This crate does not implement WireGuard cryptography or start a tunnel.
+//! The returned configuration contains a private key and must be kept in
+//! zeroizing memory and passed directly to protected DPAPI storage.
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use freedom_config::{ClientConfig, ConfigError};
+use freedom_secrets::PrivateKey;
+use std::collections::HashSet;
+use std::net::IpAddr;
+use zeroize::Zeroizing;
+
+pub const DEFAULT_MTU: u16 = 1420;
+pub const MINIMUM_MTU: u16 = 1280;
+pub const MAXIMUM_MTU: u16 = 9000;
+const FULL_TUNNEL_ALLOWED_IPS: &str = "0.0.0.0/0, ::/0";
+const PERSISTENT_KEEPALIVE_SECS: u16 = 25;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WireGuardConfigError {
+    InvalidClientConfiguration(ConfigError),
+    GatewayNotFound,
+    NoDnsServers,
+    InvalidInterfaceAddress(String),
+    DuplicateInterfaceAddress(String),
+    MissingIpv4Address,
+    MissingIpv6Address,
+    InvalidDnsServer(String),
+    InvalidMtu(u16),
+}
+
+pub struct WireGuardConfig {
+    text: Zeroizing<String>,
+}
+
+impl WireGuardConfig {
+    /// Access the configuration bytes for immediate encryption by the
+    /// protected Windows storage layer. Do not log or persist plaintext.
+    pub fn as_bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+}
+
+/// Build a full-tunnel configuration from already validated client settings.
+/// Both IPv4 and IPv6 interface addresses are required so the resulting
+/// tunnel can carry both address families rather than silently bypass IPv6.
+pub fn generate(
+    client: &ClientConfig,
+    gateway_id: &str,
+    private_key: &PrivateKey,
+    interface_addresses: &[String],
+    mtu: u16,
+) -> Result<WireGuardConfig, WireGuardConfigError> {
+    client
+        .validate()
+        .map_err(WireGuardConfigError::InvalidClientConfiguration)?;
+
+    let gateway = client
+        .gateways
+        .iter()
+        .find(|gateway| gateway.id == gateway_id)
+        .ok_or(WireGuardConfigError::GatewayNotFound)?;
+
+    if client.dns_servers.is_empty() {
+        return Err(WireGuardConfigError::NoDnsServers);
+    }
+    if !(MINIMUM_MTU..=MAXIMUM_MTU).contains(&mtu) {
+        return Err(WireGuardConfigError::InvalidMtu(mtu));
+    }
+
+    let (has_ipv4, has_ipv6) = validate_interface_addresses(interface_addresses)?;
+    if !has_ipv4 {
+        return Err(WireGuardConfigError::MissingIpv4Address);
+    }
+    if !has_ipv6 {
+        return Err(WireGuardConfigError::MissingIpv6Address);
+    }
+
+    for server in &client.dns_servers {
+        validate_dns_server(server)
+            .map_err(|()| WireGuardConfigError::InvalidDnsServer(server.clone()))?;
+    }
+
+    let text = private_key.with_bytes(|bytes| {
+        let encoded_key = Zeroizing::new(STANDARD.encode(bytes));
+        let mut output = Zeroizing::new(String::new());
+
+        output.push_str("[Interface]\nPrivateKey = ");
+        output.push_str(&encoded_key);
+        output.push_str("\nAddress = ");
+        output.push_str(&interface_addresses.join(", "));
+        output.push_str("\nDNS = ");
+        output.push_str(&client.dns_servers.join(", "));
+        output.push_str(&format!("\nMTU = {mtu}\n\n[Peer]\nPublicKey = "));
+        output.push_str(&gateway.public_key);
+        output.push_str("\nAllowedIPs = ");
+        output.push_str(FULL_TUNNEL_ALLOWED_IPS);
+        output.push_str("\nEndpoint = ");
+        output.push_str(&gateway.endpoint);
+        output.push_str(&format!(
+            "\nPersistentKeepalive = {PERSISTENT_KEEPALIVE_SECS}\n"
+        ));
+
+        WireGuardConfig { text: output }
+    });
+
+    Ok(text)
+}
+
+fn validate_interface_addresses(
+    addresses: &[String],
+) -> Result<(bool, bool), WireGuardConfigError> {
+    if addresses.is_empty() {
+        return Err(WireGuardConfigError::MissingIpv4Address);
+    }
+
+    let mut seen = HashSet::with_capacity(addresses.len());
+    let mut has_ipv4 = false;
+    let mut has_ipv6 = false;
+
+    for address in addresses {
+        if !seen.insert(address.as_str()) {
+            return Err(WireGuardConfigError::DuplicateInterfaceAddress(
+                address.clone(),
+            ));
+        }
+        let (ip_text, prefix_text) = address
+            .split_once('/')
+            .ok_or_else(|| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
+        let ip: IpAddr = ip_text
+            .parse()
+            .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
+        let prefix: u8 = prefix_text
+            .parse()
+            .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
+
+        match ip {
+            IpAddr::V4(value) => {
+                if prefix > 32 || value.is_unspecified() || value.is_multicast() {
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
+                        address.clone(),
+                    ));
+                }
+                has_ipv4 = true;
+            }
+            IpAddr::V6(value) => {
+                if prefix > 128 || value.is_unspecified() || value.is_multicast() {
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
+                        address.clone(),
+                    ));
+                }
+                has_ipv6 = true;
+            }
+        }
+    }
+
+    Ok((has_ipv4, has_ipv6))
+}
+
+fn validate_dns_server(server: &str) -> Result<IpAddr, ()> {
+    let address: IpAddr = server.parse().map_err(|_| ())?;
+    if address.is_unspecified() || address.is_multicast() {
+        return Err(());
+    }
+    Ok(address)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freedom_config::ClientConfig;
+
+    const VALID_CONFIG: &str = r#"{
+        "schema_version": 1,
+        "default_gateway": "gateway-east",
+        "dns_mode": "tunnel_only",
+        "dns_servers": ["1.1.1.1", "2606:4700:4700::1111"],
+        "gateways": [{
+            "id": "gateway-east",
+            "name": "Example gateway",
+            "endpoint": "198.51.100.20:51820",
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        }]
+    }"#;
+
+    fn config() -> ClientConfig {
+        ClientConfig::parse(VALID_CONFIG).unwrap()
+    }
+
+    fn private_key() -> PrivateKey {
+        PrivateKey::from_base64("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=").unwrap()
+    }
+
+    fn addresses() -> Vec<String> {
+        vec!["10.8.0.2/32".into(), "fd00:8::2/128".into()]
+    }
+
+    #[test]
+    fn generates_full_tunnel_configuration() {
+        let generated = generate(
+            &config(),
+            "gateway-east",
+            &private_key(),
+            &addresses(),
+            DEFAULT_MTU,
+        )
+        .unwrap();
+        let text = std::str::from_utf8(generated.as_bytes()).unwrap();
+
+        assert!(text.contains("[Interface]"));
+        assert!(text.contains("Address = 10.8.0.2/32, fd00:8::2/128"));
+        assert!(text.contains("DNS = 1.1.1.1, 2606:4700:4700::1111"));
+        assert!(text.contains("AllowedIPs = 0.0.0.0/0, ::/0"));
+        assert!(text.contains("Endpoint = 198.51.100.20:51820"));
+        assert!(text.contains("PersistentKeepalive = 25"));
+    }
+
+    #[test]
+    fn rejects_missing_ipv6_interface_address() {
+        let only_ipv4 = vec!["10.8.0.2/32".into()];
+        assert_eq!(
+            generate(&config(), "gateway-east", &private_key(), &only_ipv4, DEFAULT_MTU)
+                .unwrap_err(),
+            WireGuardConfigError::MissingIpv6Address
+        );
+    }
+
+    #[test]
+    fn rejects_missing_ipv4_interface_address() {
+        let only_ipv6 = vec!["fd00:8::2/128".into()];
+        assert_eq!(
+            generate(&config(), "gateway-east", &private_key(), &only_ipv6, DEFAULT_MTU)
+                .unwrap_err(),
+            WireGuardConfigError::MissingIpv4Address
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_interface_prefix() {
+        let invalid = vec!["10.8.0.2/33".into(), "fd00:8::2/128".into()];
+        assert!(matches!(
+            generate(&config(), "gateway-east", &private_key(), &invalid, DEFAULT_MTU),
+            Err(WireGuardConfigError::InvalidInterfaceAddress(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_interface_addresses() {
+        let duplicate = vec![
+            "10.8.0.2/32".into(),
+            "10.8.0.2/32".into(),
+            "fd00:8::2/128".into(),
+        ];
+        assert!(matches!(
+            generate(&config(), "gateway-east", &private_key(), &duplicate, DEFAULT_MTU),
+            Err(WireGuardConfigError::DuplicateInterfaceAddress(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_out_of_range_mtu() {
+        assert_eq!(
+            generate(&config(), "gateway-east", &private_key(), &addresses(), 1200)
+                .unwrap_err(),
+            WireGuardConfigError::InvalidMtu(1200)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_gateway() {
+        assert_eq!(
+            generate(&config(), "unknown", &private_key(), &addresses(), DEFAULT_MTU)
+                .unwrap_err(),
+            WireGuardConfigError::GatewayNotFound
+        );
+    }
+
+    #[test]
+    fn private_key_is_not_in_error_debug_output() {
+        let result = generate(
+            &config(),
+            "unknown",
+            &private_key(),
+            &addresses(),
+            DEFAULT_MTU,
+        );
+        let debug = format!("{result:?}");
+        assert!(!debug.contains("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="));
+    }
+}
