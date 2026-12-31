@@ -131,10 +131,17 @@ impl WireGuardCli {
         {
             return Err(WireGuardError::InvalidConfigPath);
         }
+        let protected_directory = protected_config_directory()?;
+        let canonical_config = encrypted_config_path
+            .canonicalize()
+            .map_err(|_| WireGuardError::InvalidConfigPath)?;
+        if canonical_config.parent() != Some(protected_directory.as_path()) {
+            return Err(WireGuardError::InvalidConfigPath);
+        }
 
         let output = Command::new(&self.wireguard_exe)
             .arg("/installtunnelservice")
-            .arg(encrypted_config_path)
+            .arg(&canonical_config)
             .output()
             .map_err(|error| WireGuardError::Io(error.to_string()))?;
 
