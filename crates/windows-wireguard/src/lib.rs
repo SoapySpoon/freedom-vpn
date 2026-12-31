@@ -31,6 +31,7 @@ pub enum WireGuardError {
     InvalidHandshakeOutput,
     PeerNotConfigured,
     InvalidAllowedIps,
+    InterfaceIdentityMismatch,
     KeyGenerationFailed,
     InvalidPrivateKeyOutput,
     InvalidPublicKeyOutput,
@@ -59,6 +60,7 @@ impl fmt::Display for WireGuardError {
             Self::InvalidHandshakeOutput => formatter.write_str("wg.exe returned invalid handshake output"),
             Self::PeerNotConfigured => formatter.write_str("expected gateway peer is not configured in the tunnel"),
             Self::InvalidAllowedIps => formatter.write_str("tunnel does not have the required full-tunnel IPv4 and IPv6 routes"),
+            Self::InterfaceIdentityMismatch => formatter.write_str("active WireGuard interface key does not match the local client key"),
             Self::KeyGenerationFailed => formatter.write_str("WireGuard key generation failed"),
             Self::InvalidPrivateKeyOutput => formatter.write_str("wg.exe returned invalid private-key output"),
             Self::InvalidPublicKeyOutput => formatter.write_str("wg.exe returned invalid public-key output"),
@@ -81,7 +83,8 @@ pub struct HandshakeEvidence {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FullTunnelEvidence {
-    pub public_key: String,
+    pub interface_public_key: String,
+    pub peer_public_key: String,
     pub allowed_ips: Vec<String>,
     pub last_handshake_unix_secs: u64,
 }
@@ -127,11 +130,71 @@ impl WireGuardCli {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
+    /// Derive the public key for a private key using official wg.exe.
+    #[cfg(windows)]
+    pub fn public_key_for_private(
+        &self,
+        private_key: &PrivateKey,
+    ) -> Result<PublicKey, WireGuardError> {
+        private_key.with_base64(|encoded_private| self.derive_public_key(encoded_private))
+    }
+
+    #[cfg(not(windows))]
+    pub fn public_key_for_private(
+        &self,
+        _private_key: &PrivateKey,
+    ) -> Result<PublicKey, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    #[cfg(windows)]
+    fn derive_public_key(&self, encoded_private: &str) -> Result<PublicKey, WireGuardError> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new(&self.wg_exe)
+            .arg("pubkey")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+        let Some(mut stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(WireGuardError::KeyGenerationFailed);
+        };
+        if let Err(error) = stdin
+            .write_all(encoded_private.as_bytes())
+            .and_then(|()| stdin.write_all(b"\n"))
+        {
+            drop(stdin);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(WireGuardError::Io(error.to_string()));
+        }
+        drop(stdin);
+
+        let output = child
+            .wait_with_output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        if !output.status.success() {
+            return Err(WireGuardError::KeyGenerationFailed);
+        }
+        if output.stdout.is_empty() || output.stdout.len() > 128 {
+            return Err(WireGuardError::InvalidPublicKeyOutput);
+        }
+        let public_text = std::str::from_utf8(&output.stdout)
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
+        PublicKey::from_base64(public_text.trim())
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)
+    }
+
     /// Generate a client keypair using the official wg.exe implementation.
     /// The private key remains in a non-printable, zeroizing wrapper.
     #[cfg(windows)]
     pub fn generate_keypair(&self) -> Result<KeyPair, WireGuardError> {
-        use std::io::Write;
         use std::process::{Command, Stdio};
         use zeroize::Zeroizing;
 
@@ -152,47 +215,7 @@ impl WireGuardCli {
             .map_err(|_| WireGuardError::InvalidPrivateKeyOutput)?;
         let private_key = PrivateKey::from_base64(private_text.trim())
             .map_err(|_| WireGuardError::InvalidPrivateKeyOutput)?;
-
-        let public_key = private_key.with_base64(|encoded_private| {
-            let mut child = Command::new(&self.wg_exe)
-                .arg("pubkey")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|error| WireGuardError::Io(error.to_string()))?;
-
-            let Some(mut stdin) = child.stdin.take() else {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(WireGuardError::KeyGenerationFailed);
-            };
-            if let Err(error) = stdin
-                .write_all(encoded_private.as_bytes())
-                .and_then(|()| stdin.write_all(b"\n"))
-            {
-                drop(stdin);
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(WireGuardError::Io(error.to_string()));
-            }
-            drop(stdin);
-
-            let output = child
-                .wait_with_output()
-                .map_err(|error| WireGuardError::Io(error.to_string()))?;
-            if !output.status.success() {
-                return Err(WireGuardError::KeyGenerationFailed);
-            }
-            if output.stdout.is_empty() || output.stdout.len() > 128 {
-                return Err(WireGuardError::InvalidPublicKeyOutput);
-            }
-            let public_text = std::str::from_utf8(&output.stdout)
-                .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
-            PublicKey::from_base64(public_text.trim())
-                .map_err(|_| WireGuardError::InvalidPublicKeyOutput)
-        })?;
-
+        let public_key = self.public_key_for_private(&private_key)?;
         Ok(KeyPair::new(private_key, public_key))
     }
 
@@ -299,7 +322,8 @@ impl WireGuardCli {
     pub fn verify_full_tunnel(
         &self,
         tunnel_name: &str,
-        expected_public_key: &str,
+        expected_peer_public_key: &str,
+        expected_interface_public_key: &str,
         now_unix_secs: u64,
         maximum_age_secs: u64,
     ) -> Result<FullTunnelEvidence, WireGuardError> {
@@ -326,17 +350,41 @@ impl WireGuardCli {
             .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
         let allowed_ips = verify_full_tunnel_allowed_ips(
             allowed_ips_output,
-            expected_public_key,
+            expected_peer_public_key,
         )?;
+        let interface_key_output = Command::new(&self.wg_exe)
+            .arg("show")
+            .arg(tunnel_name)
+            .arg("public-key")
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        if !interface_key_output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wg.exe",
+                exit_code: interface_key_output.status.code(),
+            });
+        }
+        if interface_key_output.stdout.len() > 128 {
+            return Err(WireGuardError::OutputTooLarge);
+        }
+        let interface_key_text = std::str::from_utf8(&interface_key_output.stdout)
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
+        let interface_key = PublicKey::from_base64(interface_key_text.trim())
+            .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?
+            .to_base64();
+        if interface_key != expected_interface_public_key {
+            return Err(WireGuardError::InterfaceIdentityMismatch);
+        }
         let handshake = self.verify_peer_handshake(
             tunnel_name,
-            expected_public_key,
+            expected_peer_public_key,
             now_unix_secs,
             maximum_age_secs,
         )?;
 
         Ok(FullTunnelEvidence {
-            public_key: handshake.public_key,
+            interface_public_key: interface_key,
+            peer_public_key: handshake.public_key,
             allowed_ips,
             last_handshake_unix_secs: handshake.last_handshake_unix_secs,
         })
@@ -346,7 +394,8 @@ impl WireGuardCli {
     pub fn verify_full_tunnel(
         &self,
         _tunnel_name: &str,
-        _expected_public_key: &str,
+        _expected_peer_public_key: &str,
+        _expected_interface_public_key: &str,
         _now_unix_secs: u64,
         _maximum_age_secs: u64,
     ) -> Result<FullTunnelEvidence, WireGuardError> {
