@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "default_gateway": "example-gateway",
+  "dns_mode": "tunnel_only",
+  "dns_servers": [
+    "1.1.1.1",
+    "2606:4700:4700::1111"
+  ],
+  "gateways": [
+    {
+      "id": "example-gateway",
+      "name": "Example gateway (documentation only)",
+      "endpoint": "198.51.100.10:51820",
+      "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+    }
+  ]
+}
