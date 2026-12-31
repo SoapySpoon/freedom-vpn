@@ -16,6 +16,7 @@ members = [
     "crates/windows-firewall",
     "crates/windows-ipc",
     "crates/windows-service",
+    "crates/freedom-cli",
     "crates/windows-platform",
 ]
 
