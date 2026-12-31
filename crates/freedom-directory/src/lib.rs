@@ -1,0 +1,287 @@
+#![forbid(unsafe_code)]
+
+//! Verification for signed gateway-directory snapshots.
+//!
+//! The caller supplies the trusted Ed25519 root public key and the minimum
+//! accepted sequence number. Trust-root provisioning and durable rollback
+//! state are deliberately outside this crate and must be implemented by
+//! the application using protected, authenticated storage.
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use ed25519_dalek::{Signature, VerifyingKey};
+use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
+use serde::Deserialize;
+
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 1;
+pub const MAX_ENVELOPE_BYTES: usize = 512 * 1024;
+pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
+pub const MAX_DIRECTORY_LIFETIME_SECS: u64 = 7 * 24 * 60 * 60;
+pub const MAX_FUTURE_ISSUED_AT_SKEW_SECS: u64 = 5 * 60;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignedEnvelope {
+    payload: String,
+    signature: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryPayload {
+    pub schema_version: u32,
+    pub sequence: u64,
+    pub issued_at: u64,
+    pub expires_at: u64,
+    pub gateways: Vec<Gateway>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedDirectory {
+    pub payload: DirectoryPayload,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectoryError {
+    EnvelopeTooLarge,
+    InvalidEnvelope(String),
+    PayloadTooLarge,
+    InvalidBase64,
+    InvalidSignatureEncoding,
+    InvalidTrustRoot,
+    SignatureVerificationFailed,
+    InvalidPayload(String),
+    UnsupportedSchemaVersion(u32),
+    InvalidTimeWindow,
+    NotYetValid,
+    Expired,
+    LifetimeTooLong,
+    Rollback { received: u64, minimum: u64 },
+    InvalidGatewayConfiguration(ConfigError),
+}
+
+impl VerifiedDirectory {
+    /// Verify a signed directory snapshot.
+    ///
+    /// The Ed25519 signature covers the exact decoded payload bytes, not a
+    /// re-serialized JSON representation. This avoids ambiguity about JSON
+    /// canonicalization. The minimum sequence must come from durable trusted
+    /// local state to prevent rollback across application restarts.
+    pub fn verify(
+        envelope_json: &str,
+        trusted_root_public_key: &[u8; 32],
+        now_unix_secs: u64,
+        minimum_sequence: u64,
+    ) -> Result<Self, DirectoryError> {
+        if envelope_json.len() > MAX_ENVELOPE_BYTES {
+            return Err(DirectoryError::EnvelopeTooLarge);
+        }
+
+        let envelope: SignedEnvelope = serde_json::from_str(envelope_json)
+            .map_err(|error| DirectoryError::InvalidEnvelope(error.to_string()))?;
+
+        let payload_bytes = decode_canonical_base64(&envelope.payload)?;
+        if payload_bytes.len() > MAX_PAYLOAD_BYTES {
+            return Err(DirectoryError::PayloadTooLarge);
+        }
+        let signature_bytes = decode_canonical_base64(&envelope.signature)?;
+        let signature = Signature::from_slice(&signature_bytes)
+            .map_err(|_| DirectoryError::InvalidSignatureEncoding)?;
+
+        let verifying_key = VerifyingKey::from_bytes(trusted_root_public_key)
+            .map_err(|_| DirectoryError::InvalidTrustRoot)?;
+        verifying_key
+            .verify_strict(&payload_bytes, &signature)
+            .map_err(|_| DirectoryError::SignatureVerificationFailed)?;
+
+        let payload: DirectoryPayload = serde_json::from_slice(&payload_bytes)
+            .map_err(|error| DirectoryError::InvalidPayload(error.to_string()))?;
+
+        validate_payload(&payload, now_unix_secs, minimum_sequence)?;
+
+        Ok(Self { payload })
+    }
+
+    pub fn gateways(&self) -> &[Gateway] {
+        &self.payload.gateways
+    }
+
+    pub fn sequence(&self) -> u64 {
+        self.payload.sequence
+    }
+}
+
+fn decode_canonical_base64(value: &str) -> Result<Vec<u8>, DirectoryError> {
+    let decoded = STANDARD
+        .decode(value)
+        .map_err(|_| DirectoryError::InvalidBase64)?;
+    if STANDARD.encode(&decoded) != value {
+        return Err(DirectoryError::InvalidBase64);
+    }
+    Ok(decoded)
+}
+
+fn validate_payload(
+    payload: &DirectoryPayload,
+    now: u64,
+    minimum_sequence: u64,
+) -> Result<(), DirectoryError> {
+    if payload.schema_version != DIRECTORY_SCHEMA_VERSION {
+        return Err(DirectoryError::UnsupportedSchemaVersion(
+            payload.schema_version,
+        ));
+    }
+    if payload.sequence < minimum_sequence {
+        return Err(DirectoryError::Rollback {
+            received: payload.sequence,
+            minimum: minimum_sequence,
+        });
+    }
+    if payload.expires_at <= payload.issued_at {
+        return Err(DirectoryError::InvalidTimeWindow);
+    }
+    if payload.expires_at - payload.issued_at > MAX_DIRECTORY_LIFETIME_SECS {
+        return Err(DirectoryError::LifetimeTooLong);
+    }
+    if payload.issued_at.saturating_sub(now) > MAX_FUTURE_ISSUED_AT_SKEW_SECS {
+        return Err(DirectoryError::NotYetValid);
+    }
+    if now >= payload.expires_at {
+        return Err(DirectoryError::Expired);
+    }
+
+    let default_gateway = payload
+        .gateways
+        .first()
+        .ok_or(DirectoryError::InvalidTimeWindow)?
+        .id
+        .clone();
+    let config = ClientConfig {
+        schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
+        default_gateway,
+        dns_mode: DnsMode::TunnelOnly,
+        dns_servers: Vec::new(),
+        gateways: payload.gateways.clone(),
+    };
+    config
+        .validate()
+        .map_err(DirectoryError::InvalidGatewayConfiguration)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::STANDARD;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    const PAYLOAD: &str = r#"{
+        "schema_version": 1,
+        "sequence": 4,
+        "issued_at": 1000,
+        "expires_at": 2000,
+        "gateways": [{
+            "id": "gateway-test",
+            "name": "Test gateway",
+            "endpoint": "198.51.100.10:51820",
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        }]
+    }"#;
+
+    fn signed_envelope(payload: &str, key: &SigningKey) -> String {
+        let signature = key.sign(payload.as_bytes());
+        serde_json::json!({
+            "payload": STANDARD.encode(payload.as_bytes()),
+            "signature": STANDARD.encode(signature.to_bytes())
+        })
+        .to_string()
+    }
+
+    fn root_key() -> SigningKey {
+        SigningKey::from_bytes(&[7_u8; 32])
+    }
+
+    #[test]
+    fn verifies_valid_signed_directory() {
+        let key = root_key();
+        let envelope = signed_envelope(PAYLOAD, &key);
+        let verified = VerifiedDirectory::verify(
+            &envelope,
+            &key.verifying_key().to_bytes(),
+            1500,
+            4,
+        )
+        .unwrap();
+        assert_eq!(verified.sequence(), 4);
+        assert_eq!(verified.gateways()[0].id, "gateway-test");
+    }
+
+    #[test]
+    fn rejects_payload_tampering() {
+        let key = root_key();
+        let envelope = signed_envelope(PAYLOAD, &key);
+        let tampered = envelope.replace("\"sequence\": 4", "\"sequence\": 5");
+        assert_eq!(
+            VerifiedDirectory::verify(&tampered, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::SignatureVerificationFailed)
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_trust_root() {
+        let key = root_key();
+        let other = SigningKey::from_bytes(&[8_u8; 32]);
+        let envelope = signed_envelope(PAYLOAD, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &other.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::SignatureVerificationFailed)
+        );
+    }
+
+    #[test]
+    fn rejects_expired_directory() {
+        let key = root_key();
+        let envelope = signed_envelope(PAYLOAD, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 2000, 0),
+            Err(DirectoryError::Expired)
+        );
+    }
+
+    #[test]
+    fn rejects_rollback() {
+        let key = root_key();
+        let envelope = signed_envelope(PAYLOAD, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 5),
+            Err(DirectoryError::Rollback {
+                received: 4,
+                minimum: 5
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_excessive_lifetime() {
+        let key = root_key();
+        let payload = PAYLOAD.replace("\"expires_at\": 2000", "\"expires_at\": 700000");
+        let envelope = signed_envelope(&payload, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::LifetimeTooLong)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_payload_fields_even_with_valid_signature() {
+        let key = root_key();
+        let payload = PAYLOAD.replace(
+            "\"schema_version\": 1,",
+            "\"schema_version\": 1, \"unexpected\": true,"
+        );
+        let envelope = signed_envelope(&payload, &key);
+        assert!(matches!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::InvalidPayload(_))
+        ));
+    }
+}
