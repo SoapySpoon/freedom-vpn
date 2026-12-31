@@ -196,6 +196,8 @@ mod imp {
             .arg("/grant:r")
             .arg(SYSTEM_SID)
             .arg(ADMINISTRATORS_SID)
+            .arg("/setowner")
+            .arg("*S-1-5-18")
             .output()
             .map_err(|error| StoreError::Io(error.to_string()))?;
 
