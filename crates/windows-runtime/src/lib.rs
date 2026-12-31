@@ -14,6 +14,7 @@
 //! gates and require real-machine testing.
 
 use freedom_directory::{DirectoryError, VerifiedDirectory};
+use freedom_provisioning::{LeaseError, VerifiedClientLease};
 use freedom_secrets::{KeyPair, PrivateKey};
 use freedom_wireguard_config::{generate, WireGuardConfigError};
 use freedom_windows_storage::StoreError;
@@ -34,6 +35,8 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
 pub enum RuntimeError {
     UnsupportedPlatform,
     Directory(DirectoryError),
+    Lease(LeaseError),
+    ClientKeyMismatch,
     GatewayNotFound,
     InvalidWireGuardConfiguration(WireGuardConfigError),
     Storage(StoreError),
@@ -49,6 +52,8 @@ impl fmt::Display for RuntimeError {
         match self {
             Self::UnsupportedPlatform => formatter.write_str("Windows tunnel runtime is only available on Windows"),
             Self::Directory(error) => write!(formatter, "gateway directory verification failed: {error:?}"),
+            Self::Lease(error) => write!(formatter, "client provisioning lease verification failed: {error:?}"),
+            Self::ClientKeyMismatch => formatter.write_str("local WireGuard client key does not match the signed provisioning lease"),
             Self::GatewayNotFound => formatter.write_str("selected gateway is not in the validated directory"),
             Self::InvalidWireGuardConfiguration(error) => write!(formatter, "invalid WireGuard configuration: {error:?}"),
             Self::Storage(error) => write!(formatter, "protected configuration storage failed: {error}"),
@@ -66,6 +71,12 @@ impl std::error::Error for RuntimeError {}
 impl From<DirectoryError> for RuntimeError {
     fn from(error: DirectoryError) -> Self {
         Self::Directory(error)
+    }
+}
+
+impl From<LeaseError> for RuntimeError {
+    fn from(error: LeaseError) -> Self {
+        Self::Lease(error)
     }
 }
 
@@ -149,6 +160,33 @@ impl TunnelManager {
         Ok(verified)
     }
 
+    /// Verify a control-plane lease against the pinned provisioning key,
+    /// the verified gateway directory, and the local client public key.
+    /// Persist its per-client sequence before returning it to the caller.
+    pub fn verify_lease(
+        &self,
+        envelope_json: &str,
+        trusted_provisioning_key: &[u8; 32],
+        directory: &VerifiedDirectory,
+        client_public_key: &str,
+    ) -> Result<VerifiedClientLease, RuntimeError> {
+        let minimum_sequence = self
+            .store
+            .load_lease_sequence(client_public_key)?
+            .max(1);
+        let verified = VerifiedClientLease::verify(
+            envelope_json,
+            trusted_provisioning_key,
+            unix_time_now()?,
+            minimum_sequence,
+            client_public_key,
+            directory,
+        )?;
+        self.store
+            .save_lease_sequence(client_public_key, verified.sequence())?;
+        Ok(verified)
+    }
+
     /// Generate a client keypair using the installed official wg.exe tool.
     /// The private key is returned only in a zeroizing, non-printable wrapper.
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
@@ -161,9 +199,8 @@ impl TunnelManager {
     pub fn start(
         &self,
         directory: &VerifiedDirectory,
-        gateway_id: &str,
+        lease: &VerifiedClientLease,
         private_key: &PrivateKey,
-        interface_addresses: &[String],
         mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
         let client = directory.client_config(gateway_id)?;
@@ -307,8 +344,9 @@ impl TunnelManager {
     pub fn resume(
         &self,
         directory: &VerifiedDirectory,
-        gateway_id: &str,
+        lease: &VerifiedClientLease,
     ) -> Result<TunnelHandle, RuntimeError> {
+        let gateway_id = lease.gateway_id();
         let client = directory.client_config(gateway_id)?;
         let gateway = client
             .default_gateway()
@@ -336,6 +374,9 @@ impl TunnelManager {
             }
         }
         let evidence = evidence.ok_or(RuntimeError::HandshakeTimeout)?;
+        if evidence.interface_public_key != lease.client_public_key() {
+            return Err(RuntimeError::ClientKeyMismatch);
+        }
         self.firewall
             .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)?;
         self.firewall.verify()?;
@@ -406,9 +447,8 @@ impl TunnelManager {
     pub fn start(
         &self,
         _directory: &VerifiedDirectory,
-        _gateway_id: &str,
+        _lease: &VerifiedClientLease,
         _private_key: &PrivateKey,
-        _interface_addresses: &[String],
         _mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
@@ -417,7 +457,7 @@ impl TunnelManager {
     pub fn resume(
         &self,
         _directory: &VerifiedDirectory,
-        _gateway_id: &str,
+        _lease: &VerifiedClientLease,
     ) -> Result<TunnelHandle, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
