@@ -41,7 +41,7 @@ reachable through the corresponding VPN tunnel.
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "sequence": 1,
   "issued_at": 1800000000,
   "expires_at": 1800600000,
