@@ -178,8 +178,7 @@ mod imp {
     }
 
     fn reject_reparse_point(path: &Path) -> Result<(), StoreError> {
-        let metadata = fs::symlink_metadata(path)
-            .map_err(|error| StoreError::Io(error.to_string()))?;
+        let metadata = fs::symlink_metadata(path).map_err(map_not_found)?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err(StoreError::ReparsePoint);
         }
