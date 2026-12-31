@@ -19,6 +19,7 @@ Free, open-source, privacy-first VPN for everyone.
 - Strict versioned configuration parsing and semantic validation.
 - Ed25519-signed gateway-directory verification with expiry and sequence checks.
 - Bounded, versioned client-service IPC message types and length-prefixed framing.
+- Redacted, non-serializable, zeroizing in-memory private-key wrapper.
 - Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
 - A narrowly scoped privileged service is intended to own route, firewall, DNS, and tunnel changes.
@@ -32,11 +33,13 @@ Implemented:
 - Strict versioned client configuration parser and semantic validation.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, and state mapping.
-- Example configuration and documentation of gateway trust and IPC boundaries.
-- Windows CI workflow for formatting, tests, and Clippy.
+- In-memory private-key wrapper with redacted Debug output and zeroization on drop.
+- Dependency update configuration and cargo-deny policy checks in CI.
+- Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
 Not implemented:
 - Production trust-root provisioning, key rotation/revocation, and durable rollback-state storage.
+- Secure key generation or Windows-protected persistent key storage.
 - Live WireGuard tunnel or production gateway.
 - Windows named-pipe transport, service process, caller authorization, or network enforcement.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
@@ -50,6 +53,7 @@ Install the current stable Rust toolchain, then run:
 cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
