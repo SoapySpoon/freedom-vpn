@@ -9,6 +9,7 @@ members = [
     "crates/freedom-gateway-protocol",
     "crates/freedom-gateway-agent",
     "crates/freedom-control-plane",
+    "crates/freedom-control-client",
     "crates/freedom-protocol",
     "crates/freedom-secrets",
     "crates/freedom-wireguard-config",
