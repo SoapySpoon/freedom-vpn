@@ -336,7 +336,15 @@ fn initialize_database(path: &Path) -> Result<Connection, String> {
                  UNIQUE(gateway_id, sequence)
              );
              CREATE INDEX IF NOT EXISTS gateway_commands_pending
-                 ON gateway_commands(gateway_id, status, sequence);",
+                 ON gateway_commands(gateway_id, status, sequence);
+             CREATE TABLE IF NOT EXISTS gateway_command_receipts (
+                 gateway_id TEXT NOT NULL,
+                 command_id TEXT NOT NULL,
+                 sequence INTEGER NOT NULL,
+                 result TEXT NOT NULL,
+                 acknowledged_at INTEGER NOT NULL,
+                 PRIMARY KEY(gateway_id, command_id)
+             );",
         )
         .map_err(|_| "database schema initialization failed")?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
@@ -815,59 +823,67 @@ fn acknowledge_in_database(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| ControlPlaneError::Database)?;
-    let row: Option<(i64, String, String, String)> = transaction
+    let row: Option<(i64, String, String)> = transaction
         .query_row(
-            "SELECT sequence, client_public_key, action, status
+            "SELECT sequence, client_public_key, action
              FROM gateway_commands WHERE command_id = ?1 AND gateway_id = ?2",
             params![command_id, gateway_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(|_| ControlPlaneError::Database)?;
-    let Some((stored_sequence, client_public_key, action, status)) = row else {
-        return Err(ControlPlaneError::NotFound);
+
+    let Some((stored_sequence, client_public_key, action)) = row else {
+        let receipt: Option<(i64, String)> = transaction
+            .query_row(
+                "SELECT sequence, result FROM gateway_command_receipts
+                 WHERE gateway_id = ?1 AND command_id = ?2",
+                params![gateway_id, command_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| ControlPlaneError::Database)?;
+        return match receipt {
+            Some((stored, stored_result))
+                if stored as u64 == sequence && stored_result == result =>
+            {
+                transaction.commit().map_err(|_| ControlPlaneError::Database)?;
+                Ok(())
+            }
+            Some(_) => Err(ControlPlaneError::Conflict),
+            None => Err(ControlPlaneError::NotFound),
+        };
     };
+
     if stored_sequence as u64 != sequence {
         return Err(ControlPlaneError::Conflict);
     }
-    if (status == "applied" && result == "applied")
-        || (status == "failed" && result == "failed")
-    {
-        transaction.commit().map_err(|_| ControlPlaneError::Database)?;
-        return Ok(());
-    }
-    if status != "pending" {
-        return Err(ControlPlaneError::Conflict);
-    }
 
-    transaction
-        .execute(
-            "UPDATE gateway_commands SET status = ?1 WHERE command_id = ?2",
-            params![result, command_id],
-        )
-        .map_err(|_| ControlPlaneError::Database)?;
     match (action.as_str(), result) {
         ("add", "applied") => {
             transaction
                 .execute(
-                    "UPDATE peers SET status = 'active' WHERE public_key = ?1 AND status = 'pending'",
+                    "UPDATE peers SET status = 'active'
+                     WHERE public_key = ?1 AND status = 'pending'",
                     [&client_public_key],
                 )
                 .map_err(|_| ControlPlaneError::Database)?;
         }
         ("add", "failed") => {
+            // A failed registration is not retained; the client can retry
+            // with a fresh proof-of-work challenge and a new allocation.
             transaction
                 .execute(
-                    "UPDATE peers SET status = 'failed' WHERE public_key = ?1 AND status = 'pending'",
+                    "DELETE FROM peers WHERE public_key = ?1 AND status IN ('pending','failed')",
                     [&client_public_key],
                 )
                 .map_err(|_| ControlPlaneError::Database)?;
         }
         ("remove", "applied") => {
+            // Remove all remaining client metadata after gateway confirmation.
             transaction
                 .execute(
-                    "UPDATE peers SET status = 'revoked', lease_envelope = NULL
-                     WHERE public_key = ?1",
+                    "DELETE FROM peers WHERE public_key = ?1",
                     [&client_public_key],
                 )
                 .map_err(|_| ControlPlaneError::Database)?;
@@ -875,14 +891,40 @@ fn acknowledge_in_database(
         ("remove", "failed") => {
             transaction
                 .execute(
-                    "UPDATE peers SET status = 'active' WHERE public_key = ?1 AND status = 'revocation_pending'",
+                    "UPDATE peers SET status = 'active'
+                     WHERE public_key = ?1 AND status = 'revocation_pending'",
                     [&client_public_key],
                 )
                 .map_err(|_| ControlPlaneError::Database)?;
         }
         _ => return Err(ControlPlaneError::Invalid),
     }
+
+    let now = unix_time_now();
+    transaction
+        .execute(
+            "INSERT INTO gateway_command_receipts
+             (gateway_id, command_id, sequence, result, acknowledged_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![gateway_id, command_id, sequence as i64, result, now as i64],
+        )
+        .map_err(|_| ControlPlaneError::Database)?;
+    transaction
+        .execute(
+            "DELETE FROM gateway_commands WHERE command_id = ?1",
+            [command_id],
+        )
+        .map_err(|_| ControlPlaneError::Database)?;
+    transaction
+        .execute(
+            "DELETE FROM gateway_command_receipts WHERE acknowledged_at < ?1",
+            [now.saturating_sub(7 * 24 * 60 * 60) as i64],
+        )
+        .map_err(|_| ControlPlaneError::Database)?;
     transaction.commit().map_err(|_| ControlPlaneError::Database)?;
+    connection
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .map_err(|_| ControlPlaneError::Database)?;
     Ok(())
 }
 
