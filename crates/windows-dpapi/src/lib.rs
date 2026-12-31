@@ -276,6 +276,9 @@ mod imp {
         }
 
         let plaintext = LocalBuffer::new(output.pbData, output.cbData as usize, true);
+        if output.cbData as usize > MAX_CONFIG_BYTES {
+            return Err(DpapiError::InputTooLarge);
+        }
         if output_description.is_null() {
             return Err(DpapiError::DescriptionMissing);
         }
