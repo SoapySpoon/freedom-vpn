@@ -18,7 +18,7 @@ The parser rejects unknown fields and then validates semantic constraints.
 - Gateway IDs must be unique.
 - Gateway names must be non-empty and at most 80 bytes.
 - Endpoints must be IP-literal socket addresses with a non-zero port.
-- DNS server entries must be IP literals and cannot be unspecified or multicast.
+- At least one and at most eight DNS server entries are required; each must be an IP literal and cannot be unspecified, multicast, or loopback.
 - The configured default gateway must exist in the gateway list.
 - WireGuard public keys must be canonical standard Base64 encoding of 32
   non-zero bytes.
