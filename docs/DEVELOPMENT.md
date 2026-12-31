@@ -10,6 +10,7 @@ be described as production-ready solely because unit tests pass.
 - [x] Define platform-independent connection state and verification interfaces.
 - [x] Define Windows fail-closed startup and failure policy model.
 - [x] Add strict versioned client configuration parsing and validation.
+- [x] Add a redacted, non-serializable in-memory private-key wrapper with zeroization on drop.
 - [x] Add Dependabot updates and cargo-deny dependency policy checks.
 - [ ] Run the full workspace test, formatting, Clippy, and dependency-policy checks after the current implementation batch.
 - [ ] Add reproducible release builds and artifact provenance.
