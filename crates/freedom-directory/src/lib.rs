@@ -259,6 +259,41 @@ mod tests {
     }
 
     #[test]
+    fn rejects_zero_sequence() {
+        let key = root_key();
+        let payload = PAYLOAD.replace("\"sequence\": 4", "\"sequence\": 0");
+        let envelope = signed_envelope(&payload, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::InvalidSequence)
+        );
+    }
+
+    #[test]
+    fn rejects_empty_gateway_list() {
+        let key = root_key();
+        let payload = PAYLOAD.replace(
+            "\"gateways\": [{",
+            "\"gateways\": []"
+        );
+        let envelope = signed_envelope(&payload, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::InvalidGatewayConfiguration(ConfigError::NoGateways))
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_envelope_before_parsing() {
+        let key = root_key();
+        let oversized = " ".repeat(MAX_ENVELOPE_BYTES + 1);
+        assert_eq!(
+            VerifiedDirectory::verify(&oversized, &key.verifying_key().to_bytes(), 1500, 0),
+            Err(DirectoryError::EnvelopeTooLarge)
+        );
+    }
+
+    #[test]
     fn rejects_rollback() {
         let key = root_key();
         let envelope = signed_envelope(PAYLOAD, &key);
