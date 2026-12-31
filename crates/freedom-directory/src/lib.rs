@@ -167,6 +167,23 @@ impl VerifiedDirectory {
     pub fn sequence(&self) -> u64 {
         self.payload.sequence
     }
+
+    /// Build a client configuration from this already verified directory.
+    /// The selected gateway becomes the default, and the signed DNS resolver
+    /// list is carried into the generated WireGuard configuration.
+    pub fn client_config(&self, default_gateway: &str) -> Result<ClientConfig, DirectoryError> {
+        let config = ClientConfig {
+            schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
+            default_gateway: default_gateway.to_owned(),
+            dns_mode: DnsMode::TunnelOnly,
+            dns_servers: self.payload.dns_servers.clone(),
+            gateways: self.payload.gateways.clone(),
+        };
+        config
+            .validate()
+            .map_err(DirectoryError::InvalidGatewayConfiguration)?;
+        Ok(config)
+    }
 }
 
 fn decode_canonical_base64(value: &str) -> Result<Vec<u8>, DirectoryError> {
@@ -405,8 +422,8 @@ mod tests {
     fn rejects_unknown_payload_fields_even_with_valid_signature() {
         let key = root_key();
         let payload = PAYLOAD.replace(
-            "\"schema_version\": 1,",
-            "\"schema_version\": 1, \"unexpected\": true,"
+            "\"schema_version\": 2,",
+            "\"schema_version\": 2, \"unexpected\": true,"
         );
         let envelope = signed_envelope(&payload, &key);
         assert!(matches!(
