@@ -36,10 +36,13 @@ be described as production-ready solely because unit tests pass.
 - [x] Enforce strictly increasing request IDs per IPC session to reject replayed requests.
 - [ ] Implement a Windows named-pipe transport with restrictive security descriptors.
 - [ ] Authenticate and authorize the connecting Windows caller.
-- [ ] Implement a Windows service with least privilege and explicit service recovery.
+- [x] Add a Local System Windows service host with SCM lifecycle and automatic service recovery configuration.
+- [x] Add bounded local named-pipe IPC with an explicit DACL, remote-client rejection, and session checks.
+- [ ] Integrate the service host with the Windows runtime and enforce per-user authorization policy.
 - [ ] Keep all privileged network changes inside the service.
 - [x] Add a standalone emergency firewall recovery script.
-- [ ] Add safe FREEDOM service install, uninstall, repair, and recovery paths.
+- [x] Add development service install/uninstall scripts and SCM failure-restart configuration.
+- [ ] Add production-signed installer, upgrade, repair, and runtime-aware recovery paths.
 
 ## Milestone 3 — WireGuard and network enforcement
 
