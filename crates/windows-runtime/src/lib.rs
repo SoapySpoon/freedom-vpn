@@ -203,15 +203,16 @@ impl TunnelManager {
         private_key: &PrivateKey,
         mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
-        if unix_time_now()? >= lease.expires_at() {
-            self.firewall.enable()?;
-            return Err(RuntimeError::Lease(LeaseError::Expired));
-        }
         let gateway_id = lease.gateway_id();
         let client = directory.client_config(gateway_id)?;
         let gateway = client
             .default_gateway()
             .ok_or(RuntimeError::GatewayNotFound)?;
+        if unix_time_now()? >= lease.expires_at() {
+            self.firewall
+                .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
+            return Err(RuntimeError::Lease(LeaseError::Expired));
+        }
         let client_public_key = self
             .cli
             .public_key_for_private(private_key)?
@@ -374,6 +375,9 @@ impl TunnelManager {
 
         self.firewall
             .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
+        if unix_time_now()? >= lease.expires_at() {
+            return Err(RuntimeError::Lease(LeaseError::Expired));
+        }
         let mut evidence = None;
         for _ in 0..DEFAULT_HANDSHAKE_TIMEOUT_SECS {
             let now = unix_time_now()?;
