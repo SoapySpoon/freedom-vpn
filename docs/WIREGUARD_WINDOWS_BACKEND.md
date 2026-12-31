@@ -68,9 +68,10 @@ starting point and avoids reimplementing WireGuard's packet-filter policy.
 However, the current WireGuard implementation uses a dynamic WFP session.
 The WFP session is closed when the tunnel service exits, which removes those
 filters. Therefore the native kill switch alone does not prove fail-closed
-behavior across a tunnel-service crash. A separate persistent FREEDOM guard,
-service-recovery strategy, and emergency recovery procedure are still
-required before production claims.
+behavior across a tunnel-service crash. A separate persistent FREEDOM outbound-block guard and emergency recovery
+script now exist in the repository. They have not yet been run on Windows;
+service-recovery integration and real crash/reboot tests remain mandatory
+before production claims.
 
 Do not rely only on a successful handshake. Verify the active AllowedIPs,
 the WFP filters, DNS behavior, routes, IPv4/IPv6 behavior, and service-crash
@@ -85,6 +86,8 @@ recent handshake from the expected peer. This code has not yet been compiled
 or run on a real Windows machine, and interoperability with a pinned official
 WireGuard release is not yet verified.
 
-The runtime does not install or verify a Windows kill switch, routes, DNS
-behavior, or IPv4/IPv6 leak protection. It must not be used as a standalone
+The runtime now attempts to install and verify the persistent Windows
+Firewall outbound block and tunnel-interface allow-rule. This code has not
+been run on Windows. It does not independently verify routes, DNS behavior,
+or end-to-end IPv4/IPv6 leak protection. It must not be used as a standalone
 VPN client or report Protected until those controls exist and are tested.
