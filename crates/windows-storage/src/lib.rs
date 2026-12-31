@@ -256,7 +256,7 @@ mod imp {
             if path.exists() {
                 reject_reparse_point(&path)?;
             }
-            let contents = format!("FREEDOM-DIRECTORY-SEQUENCE-V1\\n{sequence}\\n");
+            let contents = format!("FREEDOM-DIRECTORY-SEQUENCE-V1\n{sequence}\n");
             let mut file = OpenOptions::new()
                 .write(true)
                 .create(true)
