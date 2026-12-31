@@ -37,7 +37,9 @@ Implemented:
 - Strict versioned client configuration parser and semantic validation.
 - Ed25519-signed gateway-directory verification, protected sequence persistence, and offline signing/public-key derivation tools.
 - Signed client provisioning leases bound to a locally held public key and gateway-assigned IPv4/IPv6 addresses.
-- Linux gateway agent with signed, short-lived peer commands, per-gateway replay protection, and idempotent peer updates.
+- Linux gateway agent with signed, short-lived peer commands, per-gateway replay protection, persisted command outcomes, and idempotent peer updates.
+- Self-hosted Unix control-plane service with proof-of-work registration, per-gateway bearer-token authentication, persistent SQLite peer state, signed command delivery, lease issuance, revocation, and an offline signing-key utility (not deployed or production-audited).
+- HTTPS control-plane client for signed-directory retrieval, proof-of-work registration, bounded response parsing, lease polling, and revocation (not yet wired into the Windows service or protected token storage).
 - Ansible template for self-hosted WireGuard gateway, nftables, Unbound, and peer synchronization (not deployed or tested).
 - Windows Local System service host and bounded local named-pipe IPC transport; connection requests are deliberately rejected until provisioning is configured.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
@@ -56,6 +58,7 @@ Not implemented:
 - Verified live WireGuard tunnel operation or production gateway.
 - WireGuard-compatible DPAPI blob interoperability test against the official Windows client.
 - Integration of the Windows service host with the runtime, production trust-root pinning, authenticated client provisioning, and verified end-to-end network enforcement.
+- End-to-end control-plane client integration with the Windows service, DPAPI-protected registration-token persistence, lease verification orchestration, and reconnect/revoke lifecycle.
 - Real-machine verification of the persistent firewall guard, route installation, DNS behavior, and IPv4/IPv6 leak prevention.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
 - Desktop application, installer, secure updater, or independent security audit.
