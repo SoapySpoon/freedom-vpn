@@ -24,6 +24,7 @@ pub enum StoreError {
     ConfigAlreadyExists,
     ConfigMissing,
     ConfigTooLarge,
+    ScriptTooLarge,
     Dpapi(DpapiError),
 }
 
@@ -39,6 +40,7 @@ impl fmt::Display for StoreError {
             Self::ConfigAlreadyExists => formatter.write_str("protected tunnel configuration already exists"),
             Self::ConfigMissing => formatter.write_str("protected tunnel configuration does not exist"),
             Self::ConfigTooLarge => formatter.write_str("protected tunnel configuration exceeds the size limit"),
+            Self::ScriptTooLarge => formatter.write_str("embedded firewall script exceeds the size limit"),
             Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
         }
     }
@@ -169,6 +171,33 @@ mod imp {
             Ok(encrypted)
         }
 
+        /// Write the embedded, non-secret firewall control script into the
+        /// ACL-restricted directory. Existing reparse points are rejected.
+        pub fn write_firewall_script(&self, script: &str) -> Result<PathBuf, StoreError> {
+            if script.is_empty() || script.len() > 128 * 1024 {
+                return Err(StoreError::ScriptTooLarge);
+            }
+            let path = self.directory.join("FREEDOM-Firewall.ps1");
+            if path.exists() {
+                reject_reparse_point(&path)?;
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&path)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            file.write_all(script.as_bytes())
+                .and_then(|()| file.sync_all())
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            Ok(path)
+        }
+
+        /// Location for the firewall script's protected recovery snapshot.
+        pub fn firewall_state_path(&self) -> PathBuf {
+            self.directory.join("firewall-state.json")
+        }
+
         /// Remove the encrypted file after the tunnel service has stopped.
         pub fn remove_config(&self, tunnel_name: &str) -> Result<(), StoreError> {
             let path = self.config_path(tunnel_name)?;
@@ -260,6 +289,14 @@ impl ProtectedConfigStore {
 
     pub fn read_encrypted_config(&self, _tunnel_name: &str) -> Result<Vec<u8>, StoreError> {
         Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn write_firewall_script(&self, _script: &str) -> Result<PathBuf, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn firewall_state_path(&self) -> PathBuf {
+        PathBuf::new()
     }
 
     pub fn remove_config(&self, _tunnel_name: &str) -> Result<(), StoreError> {
