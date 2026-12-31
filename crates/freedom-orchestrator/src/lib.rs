@@ -531,6 +531,36 @@ mod tests {
     }
 
     #[test]
+    fn failed_verification_stays_blocking_until_worker_finishes_failure() {
+        let mut service = orchestrator();
+        service
+            .dispatch(&request(
+                1,
+                ClientCommand::Connect {
+                    gateway_id: "gateway-east".into(),
+                },
+            ))
+            .unwrap();
+        service.begin_verification().unwrap();
+
+        let mut checks = passing_checks();
+        checks.dns_verified = false;
+        let plan = service.complete_verification(&checks).unwrap();
+
+        assert_eq!(service.state(), ServiceState::Blocking);
+        assert_eq!(
+            plan.actions.first(),
+            Some(&freedom_windows_platform::ServiceAction::KeepTrafficBlocked)
+        );
+        assert_eq!(
+            plan.actions.get(1),
+            Some(&freedom_windows_platform::ServiceAction::TearDownTunnel)
+        );
+        service.finish_failure().unwrap();
+        assert_eq!(service.state(), ServiceState::FailedClosed);
+    }
+
+    #[test]
     fn runtime_failure_returns_fail_closed_plan() {
         let mut service = orchestrator();
         service
