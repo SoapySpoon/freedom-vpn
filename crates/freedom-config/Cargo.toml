@@ -1,0 +1,15 @@
+[package]
+name = "freedom-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Strict, privacy-conscious configuration parsing and validation for FREEDOM VPN"
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
