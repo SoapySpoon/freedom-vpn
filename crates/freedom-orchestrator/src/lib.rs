@@ -13,7 +13,7 @@ use freedom_protocol::{
     ServerResponse, PROTOCOL_VERSION,
 };
 use freedom_windows_platform::{
-    ProtectionChecks, ServiceLifecycle, ServicePlan, ServiceState, TransitionError,
+    disconnect_plan, ProtectionChecks, ServiceLifecycle, ServicePlan, ServiceState, TransitionError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,13 +119,14 @@ impl ServiceOrchestrator {
                 ServiceState::Starting
                 | ServiceState::Verifying
                 | ServiceState::RunningProtected => {
-                    let plan = self
-                        .lifecycle
+                    self.lifecycle
                         .begin_blocking()
                         .map_err(DispatchError::InvalidTransition)?;
                     (
                         ServerResponse::Accepted,
-                        ServiceCommand::BlockAndDisconnect { plan },
+                        ServiceCommand::BlockAndDisconnect {
+                            plan: disconnect_plan(),
+                        },
                     )
                 }
                 ServiceState::Blocking => (
@@ -185,7 +186,7 @@ impl ServiceOrchestrator {
     /// failure. The worker must execute it before calling finish_failure.
     pub fn runtime_failure_plan(&mut self) -> Result<ServicePlan, OrchestratorError> {
         self.lifecycle
-            .begin_blocking()
+            .begin_failure()
             .map_err(OrchestratorError::InvalidTransition)
     }
 
@@ -362,6 +363,7 @@ mod tests {
             outcome.command,
             ServiceCommand::BlockAndDisconnect { ref plan }
                 if plan.actions.first() == Some(&freedom_windows_platform::ServiceAction::KeepTrafficBlocked)
+                    && plan.resulting_state == ServiceState::Stopped
         ));
 
         service.finish_disconnect().unwrap();
