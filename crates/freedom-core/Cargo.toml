@@ -1,0 +1,9 @@
+[package]
+name = "freedom-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Foundational state model for FREEDOM VPN"
+
+[dependencies]

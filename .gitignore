@@ -1,0 +1,18 @@
+# Rust
+/target
+**/*.rs.bk
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local secrets and runtime data
+.env
+.env.*
+*.key
+*.p12
+*.pfx
+secrets/
+local-config/
