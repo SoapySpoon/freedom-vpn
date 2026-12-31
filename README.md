@@ -35,7 +35,8 @@ Implemented:
 - Platform-independent connection state and verification model.
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
-- Ed25519-signed gateway-directory verification and an offline signing/public-key derivation tool.
+- Ed25519-signed gateway-directory verification and offline signing/public-key derivation tools.
+- Ansible template for self-hosted WireGuard gateway, nftables, and Unbound deployment (not deployed or tested).
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
