@@ -34,3 +34,7 @@ workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
+
+[[bin]]
+name = "freedom-keygen"
+path = "src/bin/keygen.rs"
