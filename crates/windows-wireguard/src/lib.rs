@@ -169,7 +169,7 @@ impl WireGuardCli {
             };
             if let Err(error) = stdin
                 .write_all(encoded_private.as_bytes())
-                .and_then(|()| stdin.write_all(b"\\n"))
+                .and_then(|()| stdin.write_all(b"\n"))
             {
                 drop(stdin);
                 let _ = child.kill();
