@@ -5,6 +5,7 @@ members = [
     "crates/freedom-config",
     "crates/freedom-directory",
     "crates/freedom-directory-signer",
+    "crates/freedom-provisioning",
     "crates/freedom-protocol",
     "crates/freedom-secrets",
     "crates/freedom-wireguard-config",
