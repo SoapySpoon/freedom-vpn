@@ -47,6 +47,7 @@ be described as production-ready solely because unit tests pass.
 - [x] Add ACL-restricted ProgramData storage for encrypted tunnel configuration blobs.
 - [x] Generate full-tunnel WireGuard configuration with validated IPv4/IPv6 interface addresses and zeroizing secret buffers.
 - [ ] Verify DPAPI blob interoperability against a pinned official WireGuard Windows release.
+- [x] Add an unverified Windows runtime path that invokes the official WireGuard CLI, installs/uninstalls a tunnel service, and checks the expected peer's recent handshake.
 - [ ] Select and pin a maintained WireGuard Windows implementation after licensing and update review.
 - [ ] Generate and store client private keys locally using Windows-protected storage.
 - [ ] Establish and monitor authenticated WireGuard peers.
