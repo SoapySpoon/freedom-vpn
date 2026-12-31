@@ -13,7 +13,7 @@ use freedom_protocol::{
     ServerResponse, PROTOCOL_VERSION,
 };
 use freedom_windows_platform::{
-    failure_plan, ProtectionChecks, ServiceLifecycle, ServicePlan, ServiceState, TransitionError,
+    ProtectionChecks, ServiceLifecycle, ServicePlan, ServiceState, TransitionError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +32,12 @@ pub struct DispatchOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrchestratorError {
     InvalidConfiguration(ConfigError),
+    InvalidTransition(TransitionError),
+}
+
+#[derive(Debug)]
+pub enum DispatchError {
+    InvalidFrame(FrameError),
     InvalidTransition(TransitionError),
 }
 
@@ -71,8 +77,8 @@ impl ServiceOrchestrator {
     pub fn dispatch(
         &mut self,
         frame: &ClientFrame,
-    ) -> Result<DispatchOutcome, FrameError> {
-        frame.validate()?;
+    ) -> Result<DispatchOutcome, DispatchError> {
+        frame.validate().map_err(DispatchError::InvalidFrame)?;
 
         let (response, command) = match &frame.command {
             ClientCommand::Connect { gateway_id } => {
@@ -116,8 +122,7 @@ impl ServiceOrchestrator {
                     let plan = self
                         .lifecycle
                         .begin_blocking()
-                        .map_err(OrchestratorError::InvalidTransition)
-                        .map_err(|_| FrameError::InvalidRequestId)?;
+                        .map_err(DispatchError::InvalidTransition)?;
                     (
                         ServerResponse::Accepted,
                         ServiceCommand::BlockAndDisconnect { plan },
