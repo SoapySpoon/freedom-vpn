@@ -17,6 +17,16 @@
           - admin_ssh_cidr | length > 0
         fail_msg: "Set gateway values and store the server private key in Ansible Vault."
 
+    - name: Validate optional signed-command gateway agent settings
+      ansible.builtin.assert:
+        that:
+          - freedom_gateway_id | length > 0
+          - freedom_control_plane_url is match('^https://')
+          - freedom_gateway_command_public_key | length >= 40
+          - freedom_gateway_agent_token | length >= 32
+        fail_msg: "When enabling the gateway agent, configure its HTTPS control plane, pinned command public key, and Vault-protected token."
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
     - name: Install gateway packages
       ansible.builtin.apt:
         name:
@@ -115,6 +125,52 @@
         group: root
         mode: "0644"
 
+    - name: Create protected gateway agent state directory
+      ansible.builtin.file:
+        path: /var/lib/freedom-gateway
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
+    - name: Install signed-command gateway agent binary
+      ansible.builtin.copy:
+        src: ../../../target/release/freedom-gateway-agent
+        dest: /usr/local/sbin/freedom-gateway-agent
+        owner: root
+        group: root
+        mode: "0750"
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
+    - name: Install gateway agent bearer token
+      ansible.builtin.copy:
+        content: "{{ freedom_gateway_agent_token }}"
+        dest: /etc/freedom-gateway/agent.token
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
+    - name: Install gateway agent configuration
+      ansible.builtin.template:
+        src: templates/freedom-gateway-agent.toml.j2
+        dest: /etc/freedom-gateway/agent.toml
+        owner: root
+        group: root
+        mode: "0600"
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
+    - name: Install gateway agent systemd service
+      ansible.builtin.template:
+        src: templates/freedom-gateway-agent.service.j2
+        dest: /etc/systemd/system/freedom-gateway-agent.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
     - name: Reload systemd unit files
       ansible.builtin.systemd_service:
         daemon_reload: true
@@ -145,6 +201,14 @@
         name: freedom-peer-sync.service
         enabled: true
         state: restarted
+
+    - name: Enable and run signed-command gateway agent after peer sync
+      ansible.builtin.systemd_service:
+        name: freedom-gateway-agent.service
+        enabled: true
+        state: restarted
+      when: freedom_gateway_agent_enabled | default(false) | bool
+
 
   handlers:
     - name: Apply sysctl
