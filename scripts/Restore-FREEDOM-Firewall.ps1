@@ -39,7 +39,7 @@ if (Test-Path -LiteralPath $configPath -PathType Leaf) {
 }
 
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-if ($null -eq $state.Profiles -or $state.Profiles.Count -ne 3) {
+if ($state.SchemaVersion -ne 1 -or $null -eq $state.Profiles -or $state.Profiles.Count -ne 3) {
     throw 'Saved firewall state is invalid; manual recovery is required.'
 }
 foreach ($profile in $state.Profiles) {
