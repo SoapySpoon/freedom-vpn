@@ -279,6 +279,42 @@ impl TunnelManager {
         Err(RuntimeError::HandshakeTimeout)
     }
 
+    /// Resume management of an already installed tunnel after a FREEDOM
+    /// service restart or machine reboot. The WireGuard tunnel service keeps
+    /// the private key; this path needs only the trusted gateway directory.
+    pub fn resume(
+        &self,
+        client: &ClientConfig,
+        gateway_id: &str,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        client
+            .validate()
+            .map_err(RuntimeError::InvalidConfiguration)?;
+        let gateway = client
+            .gateways
+            .iter()
+            .find(|gateway| gateway.id == gateway_id)
+            .ok_or(RuntimeError::GatewayNotFound)?;
+
+        self.firewall
+            .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
+        let evidence = self.cli.inspect_full_tunnel(
+            DEFAULT_TUNNEL_NAME,
+            &gateway.public_key,
+            unix_time_now()?,
+            DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+        )?;
+        self.firewall
+            .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)?;
+        self.firewall.verify()?;
+
+        Ok(TunnelHandle {
+            tunnel_name: DEFAULT_TUNNEL_NAME.to_owned(),
+            gateway_id: gateway.id.clone(),
+            handshake: evidence,
+        })
+    }
+
     /// Stop the tunnel service before deleting its encrypted configuration.
     pub fn stop(&self, handle: &TunnelHandle) -> Result<(), RuntimeError> {
         self.cli.uninstall_tunnel_service(&handle.tunnel_name)?;
@@ -334,6 +370,14 @@ impl TunnelManager {
         _private_key: &PrivateKey,
         _interface_addresses: &[String],
         _mtu: u16,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn resume(
+        &self,
+        _client: &ClientConfig,
+        _gateway_id: &str,
     ) -> Result<TunnelHandle, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
