@@ -67,7 +67,8 @@ be described as production-ready solely because unit tests pass.
 
 ## Milestone 5 — operations and releases
 
-- [ ] Design gateway operations, abuse response, capacity, monitoring, and retention minimization.
+- [x] Add an Ansible template for WireGuard, nftables, and Unbound gateway provisioning.
+- [ ] Deploy and independently verify gateways; design operations, abuse response, capacity, monitoring, and retention minimization.
 - [ ] Establish signed update metadata, secure update delivery, rollback protection, and recovery.
 - [ ] Publish reproducible builds, software bill of materials, and release provenance.
 - [ ] Complete independent security review and remediation.
