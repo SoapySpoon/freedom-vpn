@@ -14,7 +14,7 @@
 //! gates and require real-machine testing.
 
 use freedom_config::{ClientConfig, ConfigError};
-use freedom_secrets::PrivateKey;
+use freedom_secrets::{KeyPair, PrivateKey};
 use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
 use freedom_windows_storage::StoreError;
 #[cfg(windows)]
@@ -121,6 +121,12 @@ impl TunnelManager {
             store,
             firewall,
         })
+    }
+
+    /// Generate a client keypair using the installed official wg.exe tool.
+    /// The private key is returned only in a zeroizing, non-printable wrapper.
+    pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
+        self.cli.generate_keypair().map_err(RuntimeError::WireGuard)
     }
 
     /// Enable persistent outbound blocking, start the official WireGuard
@@ -268,6 +274,10 @@ pub struct TunnelManager;
 #[cfg(not(windows))]
 impl TunnelManager {
     pub fn new() -> Result<Self, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
 
