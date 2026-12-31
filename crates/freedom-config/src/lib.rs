@@ -228,6 +228,33 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_default_gateway() {
+        let input = VALID.replace("test-gateway", "missing-gateway");
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::DefaultGatewayMissing("missing-gateway".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_gateway_identifier() {
+        let input = VALID.replace("test-gateway", "../gateway");
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::InvalidIdentifier("../gateway".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_multicast_dns_server() {
+        let input = VALID.replace("1.1.1.1", "224.0.0.1");
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::InvalidDnsServer("224.0.0.1".into()))
+        );
+    }
+
+    #[test]
     fn rejects_domain_endpoints_to_avoid_implicit_dns() {
         assert!(validate_endpoint("vpn.example.com:51820").is_none());
     }
