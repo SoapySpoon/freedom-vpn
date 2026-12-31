@@ -338,6 +338,13 @@ mod agent {
                 .await
                 .map_err(|_| AgentError::PeerOperationFailed)?;
             if result.is_err() {
+                // Mark the failed command as consumed so later command
+                // sequences cannot be permanently blocked by a retry loop.
+                save_state(
+                    &self.config.state_file,
+                    command.sequence(),
+                    command.command_id(),
+                )?;
                 let _ = self
                     .acknowledge(command.command_id(), command.sequence(), "failed")
                     .await;
