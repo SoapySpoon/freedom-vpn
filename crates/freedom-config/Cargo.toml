@@ -8,6 +8,7 @@ description = "Strict, privacy-conscious configuration parsing and validation fo
 
 [dependencies]
 base64.workspace = true
+ipnet.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
