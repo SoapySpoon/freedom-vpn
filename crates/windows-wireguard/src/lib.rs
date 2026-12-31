@@ -7,6 +7,7 @@
 //! It does not implement WireGuard cryptography, install firewall policy,
 //! verify routes or DNS, or establish a complete kill switch.
 
+use freedom_secrets::{KeyPair, PrivateKey, PublicKey};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -30,6 +31,9 @@ pub enum WireGuardError {
     InvalidHandshakeOutput,
     PeerNotConfigured,
     InvalidAllowedIps,
+    KeyGenerationFailed,
+    InvalidPrivateKeyOutput,
+    InvalidPublicKeyOutput,
     HandshakeMissing,
     HandshakeFromFuture,
     HandshakeStale {
@@ -55,6 +59,9 @@ impl fmt::Display for WireGuardError {
             Self::InvalidHandshakeOutput => formatter.write_str("wg.exe returned invalid handshake output"),
             Self::PeerNotConfigured => formatter.write_str("expected gateway peer is not configured in the tunnel"),
             Self::InvalidAllowedIps => formatter.write_str("tunnel does not have the required full-tunnel IPv4 and IPv6 routes"),
+            Self::KeyGenerationFailed => formatter.write_str("WireGuard key generation failed"),
+            Self::InvalidPrivateKeyOutput => formatter.write_str("wg.exe returned invalid private-key output"),
+            Self::InvalidPublicKeyOutput => formatter.write_str("wg.exe returned invalid public-key output"),
             Self::HandshakeMissing => formatter.write_str("no handshake has been recorded for the gateway"),
             Self::HandshakeFromFuture => formatter.write_str("gateway handshake timestamp is in the future"),
             Self::HandshakeStale { age_secs, maximum_age_secs } => {
@@ -117,6 +124,80 @@ impl WireGuardCli {
 
     #[cfg(not(windows))]
     pub fn discover() -> Result<Self, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Generate a client keypair using the official wg.exe implementation.
+    /// The private key remains in a non-printable, zeroizing wrapper.
+    #[cfg(windows)]
+    pub fn generate_keypair(&self) -> Result<KeyPair, WireGuardError> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        use zeroize::Zeroizing;
+
+        let mut output = Command::new(&self.wg_exe)
+            .arg("genkey")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        let private_output = Zeroizing::new(std::mem::take(&mut output.stdout));
+        if !output.status.success() {
+            return Err(WireGuardError::KeyGenerationFailed);
+        }
+        if private_output.is_empty() || private_output.len() > 128 {
+            return Err(WireGuardError::InvalidPrivateKeyOutput);
+        }
+        let private_text = std::str::from_utf8(&private_output)
+            .map_err(|_| WireGuardError::InvalidPrivateKeyOutput)?;
+        let private_key = PrivateKey::from_base64(private_text.trim())
+            .map_err(|_| WireGuardError::InvalidPrivateKeyOutput)?;
+
+        let public_key = private_key.with_base64(|encoded_private| {
+            let mut child = Command::new(&self.wg_exe)
+                .arg("pubkey")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+            let Some(mut stdin) = child.stdin.take() else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(WireGuardError::KeyGenerationFailed);
+            };
+            if let Err(error) = stdin
+                .write_all(encoded_private.as_bytes())
+                .and_then(|()| stdin.write_all(b"\\n"))
+            {
+                drop(stdin);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(WireGuardError::Io(error.to_string()));
+            }
+            drop(stdin);
+
+            let output = child
+                .wait_with_output()
+                .map_err(|error| WireGuardError::Io(error.to_string()))?;
+            if !output.status.success() {
+                return Err(WireGuardError::KeyGenerationFailed);
+            }
+            if output.stdout.is_empty() || output.stdout.len() > 128 {
+                return Err(WireGuardError::InvalidPublicKeyOutput);
+            }
+            let public_text = std::str::from_utf8(&output.stdout)
+                .map_err(|_| WireGuardError::InvalidPublicKeyOutput)?;
+            PublicKey::from_base64(public_text.trim())
+                .map_err(|_| WireGuardError::InvalidPublicKeyOutput)
+        })?;
+
+        Ok(KeyPair::new(private_key, public_key))
+    }
+
+    #[cfg(not(windows))]
+    pub fn generate_keypair(&self) -> Result<KeyPair, WireGuardError> {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
