@@ -298,12 +298,26 @@ impl TunnelManager {
 
         self.firewall
             .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
-        let evidence = self.cli.inspect_full_tunnel(
-            DEFAULT_TUNNEL_NAME,
-            &gateway.public_key,
-            unix_time_now()?,
-            DEFAULT_MAX_HANDSHAKE_AGE_SECS,
-        )?;
+        let mut evidence = None;
+        for _ in 0..DEFAULT_HANDSHAKE_TIMEOUT_SECS {
+            let now = unix_time_now()?;
+            match self.cli.inspect_full_tunnel(
+                DEFAULT_TUNNEL_NAME,
+                &gateway.public_key,
+                now,
+                DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+            ) {
+                Ok(verified) => {
+                    evidence = Some(verified);
+                    break;
+                }
+                Err(error) if is_transient_handshake_error(&error) => {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+                Err(error) => return Err(RuntimeError::WireGuard(error)),
+            }
+        }
+        let evidence = evidence.ok_or(RuntimeError::HandshakeTimeout)?;
         self.firewall
             .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)?;
         self.firewall.verify()?;
