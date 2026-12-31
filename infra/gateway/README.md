@@ -45,10 +45,32 @@ ansible-playbook -i ansible/inventory.example.ini ansible/playbook.yml --ask-vau
 - Unbound recursive DNS, restricted to VPN client subnets.
 - systemd services for nftables, Unbound, and WireGuard.
 
-The playbook does not provision clients, assign unique client addresses,
-publish a signed gateway directory, or operate a registration/control plane.
-Peer provisioning must be added through an authenticated control-plane
-component. Never add a shared client private key to this repository.
+The playbook installs a root-only peer registry helper and a boot-time
+systemd synchronization unit. Operators can provision a client public key
+manually after assigning unused addresses:
+
+```sh
+sudo /usr/local/sbin/freedom-peerctl \
+  --registry /etc/freedom-gateway/peers.json \
+  --interface wg0 \
+  --ipv4-network 10.8.0.0/24 \
+  --ipv6-network fd00:8::/64 \
+  --server-ipv4 10.8.0.1 \
+  --server-ipv6 fd00:8::1 \
+  add --public-key <client-public-key> --ipv4 10.8.0.2 --ipv6 fd00:8::2
+```
+
+Remove a peer with the same global options followed by
+`remove --public-key <client-public-key>`. Reconcile the live interface with
+the protected registry using `sync`. The helper validates canonical
+WireGuard public keys, subnet membership, address uniqueness, registry
+permissions, and revocation state. The registry contains public keys and
+assigned tunnel addresses only; it never contains client private keys.
+
+This is manual operator provisioning, not an authenticated registration
+control plane. Address allocation, client authentication, signed directory
+publication, and abuse controls remain outstanding. Never add a shared
+client private key to this repository.
 
 ## Important operational requirements
 
