@@ -11,6 +11,7 @@ freedom-config = { path = "../freedom-config" }
 freedom-secrets = { path = "../freedom-secrets" }
 freedom-wireguard-config = { path = "../freedom-wireguard-config" }
 freedom-windows-storage = { path = "../windows-storage" }
+freedom-windows-firewall = { path = "../windows-firewall" }
 freedom-windows-wireguard = { path = "../windows-wireguard" }
 
 [lints]
