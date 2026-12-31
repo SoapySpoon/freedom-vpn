@@ -1,0 +1,19 @@
+[package]
+name = "freedom-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Command-line client for the FREEDOM Windows service"
+
+[[bin]]
+name = "freedom"
+path = "src/main.rs"
+
+[dependencies]
+freedom-protocol = { path = "../freedom-protocol" }
+freedom-windows-ipc = { path = "../windows-ipc" }
+tokio.workspace = true
+
+[lints]
+workspace = true
