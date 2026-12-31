@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 pub const MAX_GATEWAYS: usize = 256;
 pub const MAX_DNS_SERVERS: usize = 8;
 
@@ -45,6 +46,7 @@ pub struct ClientConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     Json(String),
+    ConfigTooLarge,
     UnsupportedSchemaVersion(u32),
     NoGateways,
     TooManyGateways,
@@ -62,6 +64,9 @@ impl ClientConfig {
     /// Parse and validate configuration received from disk or another
     /// untrusted source. Unknown JSON fields are rejected by the schema.
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
+        if input.len() > MAX_CONFIG_BYTES {
+            return Err(ConfigError::ConfigTooLarge);
+        }
         let config: Self =
             serde_json::from_str(input).map_err(|error| ConfigError::Json(error.to_string()))?;
         config.validate()?;
@@ -181,6 +186,15 @@ mod tests {
     fn parses_valid_configuration() {
         let config = ClientConfig::parse(VALID).expect("valid configuration");
         assert_eq!(config.default_gateway().unwrap().id, "test-gateway");
+    }
+
+    #[test]
+    fn rejects_oversized_configuration_before_parsing() {
+        let oversized = " ".repeat(MAX_CONFIG_BYTES + 1);
+        assert_eq!(
+            ClientConfig::parse(&oversized),
+            Err(ConfigError::ConfigTooLarge)
+        );
     }
 
     #[test]
