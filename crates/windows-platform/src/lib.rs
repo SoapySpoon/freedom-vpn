@@ -19,6 +19,7 @@ pub enum ServiceState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProtectionChecks {
     pub tunnel_ready: bool,
+    pub gateway_identity_verified: bool,
     pub firewall_policy_present: bool,
     pub routes_verified: bool,
     pub dns_verified: bool,
@@ -30,6 +31,7 @@ impl ProtectionChecks {
     /// Every required check must pass before protection can be reported.
     pub fn all_pass(&self) -> bool {
         self.tunnel_ready
+            && self.gateway_identity_verified
             && self.firewall_policy_present
             && self.routes_verified
             && self.dns_verified
@@ -40,9 +42,11 @@ impl ProtectionChecks {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceAction {
+    ValidateConfiguration,
     PrepareRestrictedFirewall,
     KeepTrafficBlocked,
     EstablishWireGuardTunnel,
+    VerifyGatewayIdentity,
     VerifyRoutes,
     VerifyDns,
     VerifyIpv6Policy,
@@ -56,14 +60,16 @@ pub struct ServicePlan {
     pub resulting_state: ServiceState,
 }
 
-/// Firewall restrictions are prepared before tunnel establishment.
-/// Traffic remains blocked throughout verification.
+/// Validate local configuration, restrict traffic, then establish the tunnel.
+/// Traffic remains blocked while all tunnel and network checks are performed.
 pub fn startup_plan() -> ServicePlan {
     ServicePlan {
         actions: vec![
+            ServiceAction::ValidateConfiguration,
             ServiceAction::PrepareRestrictedFirewall,
             ServiceAction::KeepTrafficBlocked,
             ServiceAction::EstablishWireGuardTunnel,
+            ServiceAction::VerifyGatewayIdentity,
             ServiceAction::VerifyRoutes,
             ServiceAction::VerifyDns,
             ServiceAction::VerifyIpv6Policy,
@@ -105,6 +111,7 @@ mod tests {
     fn passing_checks() -> ProtectionChecks {
         ProtectionChecks {
             tunnel_ready: true,
+            gateway_identity_verified: true,
             firewall_policy_present: true,
             routes_verified: true,
             dns_verified: true,
@@ -114,19 +121,19 @@ mod tests {
     }
 
     #[test]
-    fn firewall_is_prepared_before_tunnel_startup() {
+    fn configuration_and_firewall_precede_tunnel_startup() {
         let plan = startup_plan();
-        let firewall = plan
-            .actions
-            .iter()
+        let config = plan.actions.iter()
+            .position(|action| *action == ServiceAction::ValidateConfiguration)
+            .unwrap();
+        let firewall = plan.actions.iter()
             .position(|action| *action == ServiceAction::PrepareRestrictedFirewall)
             .unwrap();
-        let tunnel = plan
-            .actions
-            .iter()
+        let tunnel = plan.actions.iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
 
+        assert!(config < firewall);
         assert!(firewall < tunnel);
         assert_eq!(plan.resulting_state, ServiceState::Verifying);
     }
@@ -134,7 +141,27 @@ mod tests {
     #[test]
     fn traffic_remains_blocked_during_startup() {
         let plan = startup_plan();
-        assert_eq!(plan.actions[1], ServiceAction::KeepTrafficBlocked);
+        let blocked = plan.actions.iter()
+            .position(|action| *action == ServiceAction::KeepTrafficBlocked)
+            .unwrap();
+        let tunnel = plan.actions.iter()
+            .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
+            .unwrap();
+
+        assert!(blocked < tunnel);
+    }
+
+    #[test]
+    fn gateway_identity_is_verified_after_tunnel_establishment() {
+        let plan = startup_plan();
+        let tunnel = plan.actions.iter()
+            .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
+            .unwrap();
+        let identity = plan.actions.iter()
+            .position(|action| *action == ServiceAction::VerifyGatewayIdentity)
+            .unwrap();
+
+        assert!(tunnel < identity);
     }
 
     #[test]
@@ -148,6 +175,16 @@ mod tests {
     fn missing_firewall_policy_fails_closed() {
         let mut checks = passing_checks();
         checks.firewall_policy_present = false;
+        let plan = verification_plan(&checks);
+
+        assert_eq!(plan.actions, vec![ServiceAction::KeepTrafficBlocked]);
+        assert_eq!(plan.resulting_state, ServiceState::FailedClosed);
+    }
+
+    #[test]
+    fn untrusted_gateway_identity_fails_closed() {
+        let mut checks = passing_checks();
+        checks.gateway_identity_verified = false;
         let plan = verification_plan(&checks);
 
         assert_eq!(plan.actions, vec![ServiceAction::KeepTrafficBlocked]);
