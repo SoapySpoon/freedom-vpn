@@ -1,0 +1,252 @@
+#![forbid(unsafe_code)]
+
+//! Windows tunnel lifecycle coordinator.
+//!
+//! This component generates a full-tunnel WireGuard config, stores it as an
+//! ACL-restricted DPAPI blob, installs the official WireGuard tunnel service,
+//! and waits for a recent handshake from the expected gateway peer.
+//!
+//! It does not install or verify a Windows kill switch, routes, DNS behavior,
+//! or IPv4/IPv6 leak protection. A privileged service must prepare restrictive
+//! firewall policy before calling start and must not report Protected based
+//! only on the handshake evidence returned here.
+
+use freedom_config::{ClientConfig, ConfigError};
+use freedom_secrets::PrivateKey;
+use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
+use freedom_windows_storage::{ProtectedConfigStore, StoreError};
+use freedom_windows_wireguard::{
+    HandshakeEvidence, WireGuardCli, WireGuardError, DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+};
+use std::fmt;
+use std::path::PathBuf;
+
+pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
+pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeError {
+    UnsupportedPlatform,
+    InvalidConfiguration(ConfigError),
+    InvalidWireGuardConfiguration(WireGuardConfigError),
+    Storage(StoreError),
+    WireGuard(WireGuardError),
+    ClockUnavailable,
+    HandshakeTimeout,
+    CleanupFailed,
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedPlatform => formatter.write_str("Windows tunnel runtime is only available on Windows"),
+            Self::InvalidConfiguration(error) => write!(formatter, "invalid client configuration: {error:?}"),
+            Self::InvalidWireGuardConfiguration(error) => write!(formatter, "invalid WireGuard configuration: {error:?}"),
+            Self::Storage(error) => write!(formatter, "protected configuration storage failed: {error}"),
+            Self::WireGuard(error) => write!(formatter, "WireGuard operation failed: {error}"),
+            Self::ClockUnavailable => formatter.write_str("system clock is before the Unix epoch"),
+            Self::HandshakeTimeout => formatter.write_str("gateway handshake did not become ready before timeout"),
+            Self::CleanupFailed => formatter.write_str("tunnel cleanup failed; encrypted configuration was retained for recovery"),
+        }
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+impl From<StoreError> for RuntimeError {
+    fn from(error: StoreError) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<WireGuardError> for RuntimeError {
+    fn from(error: WireGuardError) -> Self {
+        Self::WireGuard(error)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelHandle {
+    tunnel_name: String,
+    gateway_id: String,
+    config_path: PathBuf,
+    handshake: HandshakeEvidence,
+}
+
+impl TunnelHandle {
+    pub fn tunnel_name(&self) -> &str {
+        &self.tunnel_name
+    }
+
+    pub fn gateway_id(&self) -> &str {
+        &self.gateway_id
+    }
+
+    pub fn handshake(&self) -> &HandshakeEvidence {
+        &self.handshake
+    }
+}
+
+#[cfg(windows)]
+pub struct TunnelManager {
+    cli: WireGuardCli,
+    store: ProtectedConfigStore,
+}
+
+#[cfg(windows)]
+impl TunnelManager {
+    /// Must be constructed by the Local System service account.
+    pub fn new() -> Result<Self, RuntimeError> {
+        let cli = WireGuardCli::discover()?;
+        let store = ProtectedConfigStore::new()?;
+        Ok(Self { cli, store })
+    }
+
+    /// Create and start a full-tunnel WireGuard service and verify a recent
+    /// handshake from the expected gateway. The caller must install and verify
+    /// restrictive firewall policy before invoking this function.
+    pub fn start(
+        &self,
+        client: &ClientConfig,
+        gateway_id: &str,
+        private_key: &PrivateKey,
+        interface_addresses: &[String],
+        mtu: u16,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        client
+            .validate()
+            .map_err(RuntimeError::InvalidConfiguration)?;
+        let gateway = client
+            .gateways
+            .iter()
+            .find(|gateway| gateway.id == gateway_id)
+            .ok_or(RuntimeError::InvalidConfiguration(
+                ConfigError::DefaultGatewayMissing(gateway_id.to_owned()),
+            ))?;
+
+        let config = generate(client, gateway_id, private_key, interface_addresses, mtu)
+            .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
+        let config_path = self
+            .store
+            .write_wireguard_config(DEFAULT_TUNNEL_NAME, &config)?;
+
+        // The config file is intentionally retained if installation fails:
+        // the official installer may have partially created a service.
+        self.cli.install_tunnel_service(&config_path)?;
+
+        let mut last_error = None;
+        for _ in 0..DEFAULT_HANDSHAKE_TIMEOUT_SECS {
+            let now = unix_time_now()?;
+            match self.cli.verify_peer_handshake(
+                DEFAULT_TUNNEL_NAME,
+                &gateway.public_key,
+                now,
+                DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+            ) {
+                Ok(handshake) => {
+                    return Ok(TunnelHandle {
+                        tunnel_name: DEFAULT_TUNNEL_NAME.to_owned(),
+                        gateway_id: gateway.id.clone(),
+                        config_path,
+                        handshake,
+                    });
+                }
+                Err(error) if is_transient_handshake_error(&error) => {
+                    last_error = Some(error);
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+                Err(error) => {
+                    if self.cleanup_failed_start(&config_path).is_err() {
+                        return Err(RuntimeError::CleanupFailed);
+                    }
+                    return Err(RuntimeError::WireGuard(error));
+                }
+            }
+        }
+
+        if self.cleanup_failed_start(&config_path).is_err() {
+            return Err(RuntimeError::CleanupFailed);
+        }
+        let _ = last_error;
+        Err(RuntimeError::HandshakeTimeout)
+    }
+
+    /// Stop the tunnel service before deleting its encrypted configuration.
+    pub fn stop(&self, handle: &TunnelHandle) -> Result<(), RuntimeError> {
+        self.cli.uninstall_tunnel_service(&handle.tunnel_name)?;
+        self.store.remove_config(&handle.tunnel_name)?;
+        Ok(())
+    }
+
+    fn cleanup_failed_start(&self, config_path: &PathBuf) -> Result<(), RuntimeError> {
+        self.cli.uninstall_tunnel_service(DEFAULT_TUNNEL_NAME)?;
+        self.store.remove_config(DEFAULT_TUNNEL_NAME)?;
+        let _ = config_path;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn is_transient_handshake_error(error: &WireGuardError) -> bool {
+    matches!(
+        error,
+        WireGuardError::PeerNotConfigured
+            | WireGuardError::HandshakeMissing
+            | WireGuardError::CommandFailed { .. }
+    )
+}
+
+#[cfg(windows)]
+fn unix_time_now() -> Result<u64, RuntimeError> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| RuntimeError::ClockUnavailable)
+}
+
+#[cfg(not(windows))]
+pub struct TunnelManager;
+
+#[cfg(not(windows))]
+impl TunnelManager {
+    pub fn new() -> Result<Self, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn start(
+        &self,
+        _client: &ClientConfig,
+        _gateway_id: &str,
+        _private_key: &PrivateKey,
+        _interface_addresses: &[String],
+        _mtu: u16,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn stop(&self, _handle: &TunnelHandle) -> Result<(), RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tunnel_name_is_fixed_and_not_derived_from_untrusted_gateway_data() {
+        assert_eq!(DEFAULT_TUNNEL_NAME, "freedom");
+        assert!(DEFAULT_TUNNEL_NAME
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn runtime_is_unavailable_off_windows() {
+        assert!(matches!(
+            TunnelManager::new(),
+            Err(RuntimeError::UnsupportedPlatform)
+        ));
+    }
+}
