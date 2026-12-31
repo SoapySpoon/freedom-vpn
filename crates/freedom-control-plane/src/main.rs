@@ -847,6 +847,7 @@ fn acknowledge_in_database(
     command_id: &str,
     sequence: u64,
     result: &str,
+    command_signing_key: Arc<SigningKey>,
 ) -> Result<(), ControlPlaneError> {
     let mut connection = database.lock().map_err(|_| ControlPlaneError::Database)?;
     let transaction = connection
@@ -899,17 +900,46 @@ fn acknowledge_in_database(
                 .map_err(|_| ControlPlaneError::Database)?;
         }
         ("add", "failed") => {
-            // A failed registration is not retained; the client can retry
-            // with a fresh proof-of-work challenge and a new allocation.
-            transaction
-                .execute(
-                    "DELETE FROM peers WHERE public_key = ?1 AND status IN ('pending','failed')",
+            let peer_status: Option<String> = transaction
+                .query_row(
+                    "SELECT status FROM peers WHERE public_key = ?1",
                     [&client_public_key],
+                    |row| row.get(0),
                 )
+                .optional()
                 .map_err(|_| ControlPlaneError::Database)?;
+            if let Some(status) = peer_status {
+                if status == "pending" {
+                    transaction
+                        .execute(
+                            "UPDATE peers SET status = 'cleanup_pending'
+                             WHERE public_key = ?1",
+                            [&client_public_key],
+                        )
+                        .map_err(|_| ControlPlaneError::Database)?;
+                }
+                let has_remove: bool = transaction
+                    .query_row(
+                        "SELECT EXISTS(
+                            SELECT 1 FROM gateway_commands
+                            WHERE gateway_id = ?1 AND client_public_key = ?2
+                              AND action = 'remove' AND status = 'pending'
+                         )",
+                        params![gateway_id, client_public_key],
+                        |row| row.get(0),
+                    )
+                    .map_err(|_| ControlPlaneError::Database)?;
+                if !has_remove {
+                    queue_remove_command(
+                        &transaction,
+                        gateway_id,
+                        &client_public_key,
+                        &command_signing_key,
+                    )?;
+                }
+            }
         }
         ("remove", "applied") => {
-            // Remove all remaining client metadata after gateway confirmation.
             transaction
                 .execute(
                     "DELETE FROM peers WHERE public_key = ?1",
@@ -920,8 +950,13 @@ fn acknowledge_in_database(
         ("remove", "failed") => {
             transaction
                 .execute(
-                    "UPDATE peers SET status = 'active'
-                     WHERE public_key = ?1 AND status = 'revocation_pending'",
+                    "UPDATE peers
+                     SET status = CASE
+                         WHEN status = 'cleanup_pending' THEN 'cleanup_failed'
+                         ELSE 'revocation_failed'
+                     END
+                     WHERE public_key = ?1
+                       AND status IN ('cleanup_pending','revocation_pending')",
                     [&client_public_key],
                 )
                 .map_err(|_| ControlPlaneError::Database)?;
@@ -953,6 +988,49 @@ fn acknowledge_in_database(
     transaction.commit().map_err(|_| ControlPlaneError::Database)?;
     connection
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .map_err(|_| ControlPlaneError::Database)?;
+    Ok(())
+}
+
+fn queue_remove_command(
+    transaction: &Transaction<'_>,
+    gateway_id: &str,
+    client_public_key: &str,
+    signing_key: &SigningKey,
+) -> Result<(), ControlPlaneError> {
+    let sequence = next_gateway_sequence(transaction, gateway_id)?;
+    let command_id = random_hex::<16>();
+    let now = unix_time_now();
+    let expires_at = now.saturating_add(600);
+    let payload = GatewayCommandPayload {
+        schema_version: freedom_gateway_protocol::GATEWAY_COMMAND_SCHEMA_VERSION,
+        command_id: command_id.clone(),
+        sequence,
+        gateway_id: gateway_id.to_owned(),
+        issued_at: now,
+        expires_at,
+        action: PeerAction::RemovePeer {
+            public_key: client_public_key.to_owned(),
+        },
+    };
+    let envelope =
+        sign_command(&payload, signing_key, now).map_err(|_| ControlPlaneError::Signing)?;
+    transaction
+        .execute(
+            "INSERT INTO gateway_commands (
+                command_id, gateway_id, sequence, client_public_key,
+                action, envelope, issued_at, expires_at, status
+             ) VALUES (?1, ?2, ?3, ?4, 'remove', ?5, ?6, ?7, 'pending')",
+            params![
+                command_id,
+                gateway_id,
+                sequence as i64,
+                client_public_key,
+                envelope,
+                now as i64,
+                expires_at as i64
+            ],
+        )
         .map_err(|_| ControlPlaneError::Database)?;
     Ok(())
 }
@@ -1241,7 +1319,7 @@ fn allocate_addresses(
     let mut statement = transaction
         .prepare(
             "SELECT ipv4_address, ipv6_address FROM peers
-             WHERE gateway_id = ?1 AND status IN ('pending','active','revocation_pending')",
+             WHERE gateway_id = ?1 AND status IN ('pending','active','revocation_pending','cleanup_pending','cleanup_failed','revocation_failed')",
         )
         .map_err(|_| ControlPlaneError::Database)?;
     let rows = statement
