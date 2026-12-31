@@ -54,12 +54,60 @@ pub enum DirectoryError {
     InvalidPayload(String),
     UnsupportedSchemaVersion(u32),
     InvalidSequence,
+    SequenceExhausted,
     InvalidTimeWindow,
     NotYetValid,
     Expired,
     LifetimeTooLong,
     Rollback { received: u64, minimum: u64 },
     InvalidGatewayConfiguration(ConfigError),
+}
+
+/// Stateful verifier that rejects replayed directory sequence numbers
+/// during the lifetime of this object. The caller must persist the last
+/// accepted sequence in protected storage to retain this property across
+/// process restarts and disk restoration.
+#[derive(Debug)]
+pub struct DirectoryVerifier {
+    trusted_root_public_key: [u8; 32],
+    last_accepted_sequence: Option<u64>,
+}
+
+impl DirectoryVerifier {
+    pub const fn new(
+        trusted_root_public_key: [u8; 32],
+        last_accepted_sequence: Option<u64>,
+    ) -> Self {
+        Self {
+            trusted_root_public_key,
+            last_accepted_sequence,
+        }
+    }
+
+    pub const fn last_accepted_sequence(&self) -> Option<u64> {
+        self.last_accepted_sequence
+    }
+
+    pub fn verify_and_advance(
+        &mut self,
+        envelope_json: &str,
+        now_unix_secs: u64,
+    ) -> Result<VerifiedDirectory, DirectoryError> {
+        let minimum_sequence = match self.last_accepted_sequence {
+            Some(sequence) => sequence
+                .checked_add(1)
+                .ok_or(DirectoryError::SequenceExhausted)?,
+            None => 1,
+        };
+        let verified = VerifiedDirectory::verify(
+            envelope_json,
+            &self.trusted_root_public_key,
+            now_unix_secs,
+            minimum_sequence,
+        )?;
+        self.last_accepted_sequence = Some(verified.sequence());
+        Ok(verified)
+    }
 }
 
 impl VerifiedDirectory {
@@ -212,6 +260,24 @@ mod tests {
 
     fn root_key() -> SigningKey {
         SigningKey::from_bytes(&[7_u8; 32])
+    }
+
+    #[test]
+    fn stateful_verifier_rejects_replayed_sequence() {
+        let key = root_key();
+        let envelope = signed_envelope(PAYLOAD, &key);
+        let mut verifier = DirectoryVerifier::new(key.verifying_key().to_bytes(), None);
+
+        assert_eq!(verifier.verify_and_advance(&envelope, 1500).unwrap().sequence(), 4);
+        assert_eq!(verifier.last_accepted_sequence(), Some(4));
+        assert_eq!(
+            verifier.verify_and_advance(&envelope, 1500),
+            Err(DirectoryError::Rollback {
+                received: 4,
+                minimum: 5
+            })
+        );
+        assert_eq!(verifier.last_accepted_sequence(), Some(4));
     }
 
     #[test]
