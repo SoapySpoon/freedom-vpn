@@ -34,23 +34,23 @@ fn main() {
             return Err("output directory must be an absolute path".into());
         }
         fs::create_dir_all(&output).map_err(|_| "output directory could not be created")?;
-        fs::set_permissions(&output, fs::Permissions::from_mode(0o700))
-            .map_err(|_| "output directory permissions could not be set")?;
         let metadata = fs::symlink_metadata(&output).map_err(|_| "output directory unavailable")?;
         if metadata.file_type().is_symlink()
             || !metadata.is_dir()
             || metadata.uid() != nix::unistd::Uid::current().as_raw()
-            || metadata.mode() & 0o077 != 0
         {
-            return Err("output directory ownership or permissions are unsafe".into());
+            return Err("output directory ownership or type is unsafe".into());
         }
+        fs::set_permissions(&output, fs::Permissions::from_mode(0o700))
+            .map_err(|_| "output directory permissions could not be set")?;
 
         for name in ["directory-root", "lease-signing", "gateway-command"] {
             let mut seed = Zeroizing::new([0_u8; 32]);
             OsRng.fill_bytes(&mut seed[..]);
             let signing_key = SigningKey::from_bytes(&seed);
             let public_key = STANDARD.encode(signing_key.verifying_key().to_bytes());
-            let seed_text = format!("{}\n", STANDARD.encode(&seed));
+            let encoded_seed = Zeroizing::new(STANDARD.encode(&seed));
+            let seed_text = Zeroizing::new(format!("{encoded_seed}\n"));
             let public_text = format!("{public_key}\n");
             write_new(&output.join(format!("{name}.seed")), seed_text.as_bytes())?;
             write_new(&output.join(format!("{name}.pub")), public_text.as_bytes())?;
