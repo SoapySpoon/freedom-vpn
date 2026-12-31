@@ -43,7 +43,8 @@ ansible-playbook -i ansible/inventory.example.ini ansible/playbook.yml --ask-vau
 - IPv4/IPv6 forwarding.
 - nftables input, forwarding, and NAT rules.
 - Unbound recursive DNS, restricted to VPN client subnets.
-- systemd services for nftables, Unbound, and WireGuard.
+- systemd services for nftables, Unbound, WireGuard, and boot-time peer synchronization.
+- An optional signed-command gateway agent, disabled by default, which polls an HTTPS control plane and applies only signed peer add/remove commands.
 
 The playbook installs a root-only peer registry helper and a boot-time
 systemd synchronization unit. Operators can provision a client public key
@@ -71,6 +72,36 @@ This is manual operator provisioning, not an authenticated registration
 control plane. Address allocation, client authentication, signed directory
 publication, and abuse controls remain outstanding. Never add a shared
 client private key to this repository.
+
+## Optional gateway agent
+
+The Linux agent verifies short-lived Ed25519-signed commands, binds each
+command to the configured gateway ID, enforces a monotonic per-gateway
+sequence, and applies peer changes through the idempotent root-only
+`freedom-peerctl` helper. Its bearer token and configuration are stored in
+root-only files; the command-signing public key is pinned in the agent config.
+The agent does not receive client private keys or traffic/DNS logs.
+
+The control-plane HTTP API is not implemented or deployed yet. Keep
+`freedom_gateway_agent_enabled: false` until an HTTPS control plane, per-gateway
+token, and command-signing public key have been provisioned.
+
+When those components exist:
+
+1. Build the agent on a Linux build host:
+   `cargo build --release -p freedom-gateway-agent`.
+2. Set `freedom_gateway_agent_enabled: true` in the encrypted Ansible vars.
+3. Set the real gateway ID, HTTPS control-plane URL, and pinned command
+   public key in `group_vars/all.yml`.
+4. Store `vault_freedom_gateway_agent_token` in Ansible Vault; never place the
+   token in plaintext inventory or source control.
+5. Re-run the playbook. It installs the agent and its restricted systemd unit.
+
+The agent expects these control-plane routes:
+
+- `GET /v1/gateways/{gateway_id}/commands` — returns a signed command or 204.
+- `POST /v1/gateways/{gateway_id}/commands/{command_id}/ack` — accepts an
+  acknowledgement containing the command sequence and `applied` or `failed`.
 
 ## Important operational requirements
 
