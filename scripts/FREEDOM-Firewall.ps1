@@ -87,6 +87,21 @@ function Verify-Rule($name) {
     }
 }
 
+function Remove-FreedomRules {
+    foreach ($name in $RuleNames) {
+        $existing = Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue
+        if ($null -ne $existing) {
+            Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction Stop
+        }
+    }
+    foreach ($name in $RuleNames) {
+        $remaining = Get-NetFirewallRule -PolicyStore ActiveStore -Name $name -ErrorAction SilentlyContinue
+        if ($null -ne $remaining) {
+            throw "FREEDOM firewall rule $name could not be removed."
+        }
+    }
+}
+
 function Restore-OriginalPolicy($state) {
     foreach ($profile in $state.Profiles) {
         Set-NetFirewallProfile -PolicyStore PersistentStore -Profile $profile.Name -DefaultOutboundAction ([string]$profile.DefaultOutboundAction)
@@ -137,7 +152,7 @@ switch ($Action) {
         } catch {
             if ($createdState) {
                 try {
-                    foreach ($name in $RuleNames) { Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue }
+                    Remove-FreedomRules
                     Restore-OriginalPolicy $state
                     Remove-Item -LiteralPath $StatePath -Force -ErrorAction SilentlyContinue
                 } catch {
@@ -175,9 +190,7 @@ switch ($Action) {
         $state = Read-State
         $state.Mode = 'RestorePending'
         Write-State $state
-        foreach ($name in $RuleNames) {
-            Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue
-        }
+        Remove-FreedomRules
         Restore-OriginalPolicy $state
         Remove-Item -LiteralPath $StatePath -Force
         Write-Output 'OK'
