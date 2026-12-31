@@ -10,7 +10,7 @@
 
 use freedom_windows_dpapi::{protect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -56,6 +56,7 @@ mod imp {
     use super::*;
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Write};
+    use std::path::Path;
     use std::os::windows::fs::MetadataExt;
     use std::process::Command;
 
@@ -136,7 +137,7 @@ mod imp {
                 return Err(StoreError::ConfigTooLarge);
             }
 
-            let mut file = File::open(&path).map_err(map_not_found)?;
+            let file = File::open(&path).map_err(map_not_found)?;
             let mut encrypted = Vec::with_capacity(metadata.len() as usize);
             file.take((MAX_ENCRYPTED_BYTES + 1) as u64)
                 .read_to_end(&mut encrypted)
