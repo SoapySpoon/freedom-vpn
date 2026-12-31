@@ -9,12 +9,22 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const WIREGUARD_KEY_BYTES: usize = 32;
 
 pub struct PrivateKey {
     bytes: [u8; WIREGUARD_KEY_BYTES],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PublicKey {
+    bytes: [u8; WIREGUARD_KEY_BYTES],
+}
+
+pub struct KeyPair {
+    private_key: PrivateKey,
+    public_key: PublicKey,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +82,75 @@ impl PrivateKey {
     pub fn with_bytes<T>(&self, operation: impl FnOnce(&[u8; WIREGUARD_KEY_BYTES]) -> T) -> T {
         operation(&self.bytes)
     }
+
+    /// Create a temporary Base64 representation that is zeroized on drop.
+    /// The callback must not retain or log the supplied string.
+    pub fn with_base64<T>(&self, operation: impl FnOnce(&str) -> T) -> T {
+        let encoded = Zeroizing::new(STANDARD.encode(self.bytes));
+        operation(&encoded)
+    }
+}
+
+impl PublicKey {
+    pub fn from_base64(encoded: &str) -> Result<Self, PrivateKeyError> {
+        if encoded.len() > 44 {
+            return Err(PrivateKeyError::InvalidLength);
+        }
+        let decoded = STANDARD
+            .decode(encoded)
+            .map_err(|_| PrivateKeyError::InvalidBase64)?;
+        if STANDARD.encode(&decoded) != encoded {
+            return Err(PrivateKeyError::NonCanonicalBase64);
+        }
+        if decoded.len() != WIREGUARD_KEY_BYTES {
+            return Err(PrivateKeyError::InvalidLength);
+        }
+        let mut bytes = [0_u8; WIREGUARD_KEY_BYTES];
+        bytes.copy_from_slice(&decoded);
+        Ok(Self { bytes })
+    }
+
+    pub fn to_base64(self) -> String {
+        STANDARD.encode(self.bytes)
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; WIREGUARD_KEY_BYTES] {
+        &self.bytes
+    }
+}
+
+impl fmt::Debug for PublicKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("PublicKey")
+            .field(&self.to_base64())
+            .finish()
+    }
+}
+
+impl KeyPair {
+    pub fn new(private_key: PrivateKey, public_key: PublicKey) -> Self {
+        Self {
+            private_key,
+            public_key,
+        }
+    }
+
+    pub fn private_key(&self) -> &PrivateKey {
+        &self.private_key
+    }
+
+    pub const fn public_key(&self) -> &PublicKey {
+        &self.public_key
+    }
+}
+
+impl fmt::Debug for KeyPair {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("KeyPair { private_key: [REDACTED], public_key: ")
+            .and_then(|()| fmt::Debug::fmt(&self.public_key, formatter))
+            .and_then(|()| formatter.write_str(" }"))
+    }
 }
 
 impl Drop for PrivateKey {
@@ -104,6 +183,22 @@ mod tests {
         let debug = format!("{key:?}");
         assert_eq!(debug, "PrivateKey([REDACTED])");
         assert!(!debug.contains(VALID_KEY));
+    }
+
+    #[test]
+    fn public_key_round_trips_canonical_base64() {
+        let public = PublicKey::from_base64(VALID_KEY).unwrap();
+        assert_eq!(public.to_base64(), VALID_KEY);
+    }
+
+    #[test]
+    fn keypair_debug_redacts_private_key() {
+        let private = PrivateKey::from_base64(VALID_KEY).unwrap();
+        let public = PublicKey::from_base64(VALID_KEY).unwrap();
+        let pair = KeyPair::new(private, public);
+        let debug = format!("{pair:?}");
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("PrivateKey {"));
     }
 
     #[test]
