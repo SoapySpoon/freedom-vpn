@@ -206,8 +206,18 @@ def current_peers(args: argparse.Namespace) -> set[str]:
 def command_add(args: argparse.Namespace, registry: dict[str, Any]) -> None:
     key = parse_public_key(args.public_key)
     ipv4, ipv6 = parse_client_addresses(args)
-    if any(peer["public_key"] == key for peer in registry["peers"]):
-        raise PeerCtlError("peer public key already exists")
+    existing = next((peer for peer in registry["peers"] if peer["public_key"] == key), None)
+    if existing is not None:
+        if existing["ipv4"] != ipv4 or existing["ipv6"] != ipv6:
+            raise PeerCtlError("existing peer public key is assigned different addresses")
+        if args.dry_run:
+            print(f"Would ensure peer {key} is active")
+            return
+        existing["status"] = "active"
+        save_registry(args.registry, registry)
+        run_wg(args, "set", args.interface, "peer", key, "allowed-ips", f"{ipv4},{ipv6}")
+        return
+
     if any(peer["ipv4"] == ipv4 or peer["ipv6"] == ipv6 for peer in registry["peers"]):
         raise PeerCtlError("one or more client addresses are already assigned")
     if len(registry["peers"]) >= MAX_PEERS:
@@ -226,18 +236,20 @@ def command_add(args: argparse.Namespace, registry: dict[str, Any]) -> None:
 def command_remove(args: argparse.Namespace, registry: dict[str, Any]) -> None:
     key = parse_public_key(args.public_key)
     peer = next((item for item in registry["peers"] if item["public_key"] == key), None)
-    if peer is None:
-        raise PeerCtlError("peer public key is not in the registry")
     if args.dry_run:
-        print(f"Would revoke peer {key}")
+        print(f"Would ensure peer {key} is absent")
         return
 
-    peer["status"] = "revoked"
-    save_registry(args.registry, registry)
+    if peer is not None:
+        peer["status"] = "revoked"
+        save_registry(args.registry, registry)
+
     if key in current_peers(args):
         run_wg(args, "set", args.interface, "peer", key, "remove")
-    registry["peers"] = [item for item in registry["peers"] if item["public_key"] != key]
-    save_registry(args.registry, registry)
+
+    if peer is not None:
+        registry["peers"] = [item for item in registry["peers"] if item["public_key"] != key]
+        save_registry(args.registry, registry)
 
 
 def command_sync(args: argparse.Namespace, registry: dict[str, Any]) -> None:
