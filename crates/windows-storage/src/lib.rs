@@ -27,6 +27,9 @@ pub enum StoreError {
     ScriptTooLarge,
     DirectorySequenceRollback,
     InvalidDirectorySequence,
+    LeaseSequenceRollback,
+    InvalidLeaseSequence,
+    LeaseKeyMismatch,
     Dpapi(DpapiError),
 }
 
@@ -45,6 +48,9 @@ impl fmt::Display for StoreError {
             Self::ScriptTooLarge => formatter.write_str("embedded firewall script exceeds the size limit"),
             Self::DirectorySequenceRollback => formatter.write_str("gateway directory sequence rollback was rejected"),
             Self::InvalidDirectorySequence => formatter.write_str("protected gateway directory sequence state is invalid"),
+            Self::LeaseSequenceRollback => formatter.write_str("client lease sequence rollback was rejected"),
+            Self::InvalidLeaseSequence => formatter.write_str("protected client lease sequence state is invalid"),
+            Self::LeaseKeyMismatch => formatter.write_str("stored client lease sequence belongs to a different client key"),
             Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
         }
     }
@@ -241,6 +247,84 @@ mod imp {
             Ok(sequence)
         }
 
+        /// Load the highest accepted lease sequence for the specified
+        /// client public key. A key change requires an explicit re-provisioning
+        /// procedure rather than silently resetting anti-replay state.
+        pub fn load_lease_sequence(
+            &self,
+            expected_client_public_key: &str,
+        ) -> Result<u64, StoreError> {
+            let path = self.directory.join("client-lease-sequence.txt");
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(StoreError::ReparsePoint);
+            }
+            let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
+            let mut bounded = file.take(257);
+            let mut bytes = Vec::new();
+            bounded.read_to_end(&mut bytes)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            if bytes.len() > 256 {
+                return Err(StoreError::InvalidLeaseSequence);
+            }
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|_| StoreError::InvalidLeaseSequence)?;
+            let mut lines = text.lines();
+            if lines.next() != Some("FREEDOM-CLIENT-LEASE-SEQUENCE-V1") {
+                return Err(StoreError::InvalidLeaseSequence);
+            }
+            let stored_key = lines.next().ok_or(StoreError::InvalidLeaseSequence)?;
+            if stored_key != expected_client_public_key {
+                return Err(StoreError::LeaseKeyMismatch);
+            }
+            let sequence = lines.next()
+                .ok_or(StoreError::InvalidLeaseSequence)?
+                .parse::<u64>()
+                .map_err(|_| StoreError::InvalidLeaseSequence)?;
+            if sequence == 0 || lines.next().is_some() || !text.ends_with('\n') {
+                return Err(StoreError::InvalidLeaseSequence);
+            }
+            Ok(sequence)
+        }
+
+        /// Persist a lease sequence while binding it to the client public key.
+        pub fn save_lease_sequence(
+            &self,
+            client_public_key: &str,
+            sequence: u64,
+        ) -> Result<(), StoreError> {
+            if sequence == 0 || client_public_key.is_empty() || client_public_key.len() > 64 {
+                return Err(StoreError::InvalidLeaseSequence);
+            }
+            let current = self.load_lease_sequence(client_public_key)?;
+            if sequence < current {
+                return Err(StoreError::LeaseSequenceRollback);
+            }
+            let path = self.directory.join("client-lease-sequence.txt");
+            match fs::symlink_metadata(&path) {
+                Ok(_) => reject_reparse_point(&path)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            }
+            let contents = format!(
+                "FREEDOM-CLIENT-LEASE-SEQUENCE-V1\n{client_public_key}\n{sequence}\n"
+            );
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&path)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            file.write_all(contents.as_bytes())
+                .and_then(|()| file.sync_all())
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            Ok(())
+        }
+
         /// Persist a new directory sequence without allowing rollback.
         /// A partial write causes subsequent loads to fail closed.
         pub fn save_directory_sequence(&self, sequence: u64) -> Result<(), StoreError> {
@@ -380,6 +464,21 @@ impl ProtectedConfigStore {
     pub fn save_directory_sequence(&self, _sequence: u64) -> Result<(), StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
+    pub fn load_lease_sequence(
+        &self,
+        _expected_client_public_key: &str,
+    ) -> Result<u64, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn save_lease_sequence(
+        &self,
+        _client_public_key: &str,
+        _sequence: u64,
+    ) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
 
 
     pub fn remove_config(&self, _tunnel_name: &str) -> Result<(), StoreError> {
