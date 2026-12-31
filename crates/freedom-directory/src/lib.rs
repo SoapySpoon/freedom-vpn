@@ -38,7 +38,7 @@ pub struct DirectoryPayload {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedDirectory {
-    pub payload: DirectoryPayload,
+    payload: DirectoryPayload,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +101,10 @@ impl VerifiedDirectory {
         validate_payload(&payload, now_unix_secs, minimum_sequence)?;
 
         Ok(Self { payload })
+    }
+
+    pub fn payload(&self) -> &DirectoryPayload {
+        &self.payload
     }
 
     pub fn gateways(&self) -> &[Gateway] {
