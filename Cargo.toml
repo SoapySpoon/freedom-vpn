@@ -8,6 +8,7 @@ members = [
     "crates/freedom-provisioning",
     "crates/freedom-gateway-protocol",
     "crates/freedom-gateway-agent",
+    "crates/freedom-control-plane",
     "crates/freedom-protocol",
     "crates/freedom-secrets",
     "crates/freedom-wireguard-config",
@@ -30,13 +31,18 @@ license = "MIT"
 rust-version = "1.75"
 
 [workspace.dependencies]
+axum = "0.8"
 base64 = "0.22"
+hex = "0.4"
 ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "zeroize"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
 windows-service = "0.8.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
 toml = "0.8"
 zeroize = "1.8"
 
