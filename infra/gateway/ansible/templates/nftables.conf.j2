@@ -1,0 +1,61 @@
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet freedom_filter {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iifname "lo" accept
+        ct state established,related accept
+
+        # WireGuard transport from the public uplink.
+        iifname "{{ uplink_interface }}" udp dport {{ wg_listen_port }} accept
+
+        # Management access is restricted to the operator's CIDR.
+        iifname "{{ uplink_interface }}" ip saddr {{ admin_ssh_cidr }} tcp dport 22 accept
+
+        # DNS is reachable only from the WireGuard client interface.
+        iifname "{{ wg_interface }}" udp dport 53 accept
+        iifname "{{ wg_interface }}" tcp dport 53 accept
+
+        # Basic network diagnostics and IPv6 neighbor discovery.
+        ip protocol icmp accept
+        icmpv6 type {
+            destination-unreachable,
+            packet-too-big,
+            time-exceeded,
+            parameter-problem,
+            nd-router-solicit,
+            nd-router-advert,
+            nd-neighbor-solicit,
+            nd-neighbor-advert
+        } accept
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+
+        ct state established,related accept
+        iifname "{{ wg_interface }}" oifname "{{ uplink_interface }}" accept
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+}
+
+table ip freedom_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr {{ wg_client_ipv4_subnet }} oifname "{{ uplink_interface }}" masquerade
+    }
+}
+
+{% if wg_enable_nat66 | bool %}
+table ip6 freedom_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip6 saddr {{ wg_client_ipv6_prefix }} oifname "{{ uplink_interface }}" masquerade
+    }
+}
+{% endif %}
