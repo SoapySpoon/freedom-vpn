@@ -179,11 +179,21 @@ impl VerifiedDirectory {
     /// The selected gateway becomes the default, and the signed DNS resolver
     /// list is carried into the generated WireGuard configuration.
     pub fn client_config(&self, default_gateway: &str) -> Result<ClientConfig, DirectoryError> {
+        let selected_gateway = self
+            .gateway(default_gateway)
+            .ok_or_else(|| {
+                DirectoryError::InvalidGatewayConfiguration(
+                    ConfigError::DefaultGatewayMissing(default_gateway.to_owned()),
+                )
+            })?;
         let config = ClientConfig {
             schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
             default_gateway: default_gateway.to_owned(),
             dns_mode: DnsMode::TunnelOnly,
-            dns_servers: self.payload.gateways.iter().find(|gateway| gateway.id == default_gateway).map(|gateway| vec![gateway.server_ipv4_address.clone(), gateway.server_ipv6_address.clone()]).unwrap_or_default(),
+            dns_servers: vec![
+                selected_gateway.server_ipv4_address.clone(),
+                selected_gateway.server_ipv6_address.clone(),
+            ],
             gateways: self.payload.gateways.clone(),
         };
         config
