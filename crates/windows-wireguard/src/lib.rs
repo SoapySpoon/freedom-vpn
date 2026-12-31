@@ -244,6 +244,31 @@ impl WireGuardCli {
     }
 }
 
+#[cfg(windows)]
+fn protected_config_directory() -> Result<PathBuf, WireGuardError> {
+    use std::fs;
+    use std::os::windows::fs::MetadataExt;
+
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    let program_data = std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    let app_directory = program_data.join("FREEDOM");
+    let config_directory = app_directory.join("Configurations");
+
+    for directory in [&program_data, &app_directory, &config_directory] {
+        let metadata = fs::symlink_metadata(directory)
+            .map_err(|_| WireGuardError::InvalidConfigPath)?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || !metadata.is_dir()
+        {
+            return Err(WireGuardError::InvalidConfigPath);
+        }
+    }
+
+    fs::canonicalize(&config_directory).map_err(|_| WireGuardError::InvalidConfigPath)
+}
+
 pub fn verify_peer_handshake(
     output: &str,
     expected_public_key: &str,
