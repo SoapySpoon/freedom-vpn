@@ -2,7 +2,7 @@
 
 ## Status
 
-Schema version 1 is implemented in the `freedom-config` crate. The desktop
+Schema version 2 is implemented in the `freedom-config` crate. The desktop
 application and Windows networking service do not yet consume this file.
 The example values are documentation placeholders and do not identify a
 real FREEDOM VPN gateway.
@@ -29,7 +29,7 @@ The parser rejects unknown fields and then validates semantic constraints.
 
 ## Why endpoints are IP literals
 
-This first schema deliberately does not accept hostnames. Resolving a hostname
+This schema deliberately does not accept hostnames. Resolving a hostname
 while loading untrusted configuration could cause DNS traffic outside the
 tunnel before protection is established. A later design may support signed
 gateway directories with a carefully specified bootstrap resolution process.
