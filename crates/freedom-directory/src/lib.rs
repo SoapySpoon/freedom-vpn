@@ -14,6 +14,7 @@ use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
 use serde::Deserialize;
 
 pub const DIRECTORY_SCHEMA_VERSION: u32 = 1;
+const SIGNING_CONTEXT: &[u8] = b"FREEDOM VPN gateway directory v1\\0";
 pub const MAX_ENVELOPE_BYTES: usize = 512 * 1024;
 pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
 pub const MAX_DIRECTORY_LIFETIME_SECS: u64 = 7 * 24 * 60 * 60;
@@ -64,9 +65,9 @@ pub enum DirectoryError {
 impl VerifiedDirectory {
     /// Verify a signed directory snapshot.
     ///
-    /// The Ed25519 signature covers the exact decoded payload bytes, not a
-    /// re-serialized JSON representation. This avoids ambiguity about JSON
-    /// canonicalization. The minimum sequence must come from durable trusted
+    /// The Ed25519 signature covers a fixed domain separator followed by
+    /// the exact decoded payload bytes, not a re-serialized JSON
+    /// representation. The minimum sequence must come from durable trusted
     /// local state to prevent rollback across application restarts.
     pub fn verify(
         envelope_json: &str,
@@ -91,8 +92,11 @@ impl VerifiedDirectory {
 
         let verifying_key = VerifyingKey::from_bytes(trusted_root_public_key)
             .map_err(|_| DirectoryError::InvalidTrustRoot)?;
+        let mut signed_message = Vec::with_capacity(SIGNING_CONTEXT.len() + payload_bytes.len());
+        signed_message.extend_from_slice(SIGNING_CONTEXT);
+        signed_message.extend_from_slice(&payload_bytes);
         verifying_key
-            .verify_strict(&payload_bytes, &signature)
+            .verify_strict(&signed_message, &signature)
             .map_err(|_| DirectoryError::SignatureVerificationFailed)?;
 
         let payload: DirectoryPayload = serde_json::from_slice(&payload_bytes)
@@ -195,7 +199,10 @@ mod tests {
     }"#;
 
     fn signed_envelope(payload: &str, key: &SigningKey) -> String {
-        let signature = key.sign(payload.as_bytes());
+        let mut signed_message = Vec::with_capacity(SIGNING_CONTEXT.len() + payload.len());
+        signed_message.extend_from_slice(SIGNING_CONTEXT);
+        signed_message.extend_from_slice(payload.as_bytes());
+        let signature = key.sign(&signed_message);
         serde_json::json!({
             "payload": STANDARD.encode(payload.as_bytes()),
             "signature": STANDARD.encode(signature.to_bytes())
