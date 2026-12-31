@@ -36,6 +36,7 @@ Implemented:
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
+- Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores DPAPI-encrypted configuration blobs only.
 - Dependency update configuration and cargo-deny policy checks in CI.
 - Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
