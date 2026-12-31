@@ -826,6 +826,7 @@ async fn acknowledge_gateway_command(
         return Err(ApiError::bad_request());
     }
     let database = state.database.clone();
+    let command_signing_key = state.command_signing_key.clone();
     tokio::task::spawn_blocking(move || {
         acknowledge_in_database(
             database,
@@ -833,6 +834,7 @@ async fn acknowledge_gateway_command(
             &command_id,
             request.sequence,
             &request.result,
+            command_signing_key,
         )
     })
     .await
@@ -1101,7 +1103,7 @@ fn issue_client_lease(
     let Some((gateway_id, public_key, ipv4, ipv6, sequence, expires, envelope, status)) = row else {
         return Err(ControlPlaneError::NotFound);
     };
-    if status == "pending" || status == "revocation_pending" {
+    if status == "pending" || status == "revocation_pending" || status == "cleanup_pending" {
         transaction.commit().map_err(|_| ControlPlaneError::Database)?;
         return Ok(LeaseResult::Pending);
     }
@@ -1182,45 +1184,17 @@ fn revoke_in_database(
     let Some((gateway_id, public_key, status)) = row else {
         return Err(ControlPlaneError::NotFound);
     };
-    if status == "revoked" || status == "revocation_pending" {
+    if status == "revocation_pending" || status == "cleanup_pending" {
         transaction.commit().map_err(|_| ControlPlaneError::Database)?;
         return Ok(());
     }
 
-    let sequence = next_gateway_sequence(&transaction, &gateway_id)?;
-    let command_id = random_hex::<16>();
-    let now = unix_time_now();
-    let expires_at = now.saturating_add(600);
-    let payload = GatewayCommandPayload {
-        schema_version: freedom_gateway_protocol::GATEWAY_COMMAND_SCHEMA_VERSION,
-        command_id: command_id.clone(),
-        sequence,
-        gateway_id: gateway_id.clone(),
-        issued_at: now,
-        expires_at,
-        action: PeerAction::RemovePeer {
-            public_key: public_key.clone(),
-        },
-    };
-    let envelope = sign_command(&payload, &command_signing_key, now)
-        .map_err(|_| ControlPlaneError::Signing)?;
-    transaction
-        .execute(
-            "INSERT INTO gateway_commands (
-                command_id, gateway_id, sequence, client_public_key,
-                action, envelope, issued_at, expires_at, status
-             ) VALUES (?1, ?2, ?3, ?4, 'remove', ?5, ?6, ?7, 'pending')",
-            params![
-                command_id,
-                gateway_id,
-                sequence as i64,
-                public_key,
-                envelope,
-                now as i64,
-                expires_at as i64
-            ],
-        )
-        .map_err(|_| ControlPlaneError::Database)?;
+    queue_remove_command(
+        &transaction,
+        &gateway_id,
+        &public_key,
+        &command_signing_key,
+    )?;
     transaction
         .execute(
             "UPDATE peers SET status = 'revocation_pending', lease_envelope = NULL
