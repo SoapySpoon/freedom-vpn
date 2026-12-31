@@ -130,7 +130,7 @@ impl ServiceOrchestrator {
 
     /// Dispatch a validated protocol request into a constrained service
     /// command. No operating-system operation is performed here.
-    pub fn dispatch(
+    fn dispatch(
         &mut self,
         frame: &ClientFrame,
     ) -> Result<DispatchOutcome, DispatchError> {
