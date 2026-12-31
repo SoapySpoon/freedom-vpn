@@ -14,6 +14,8 @@ $ErrorActionPreference = 'Stop'
 $RuleNames = @('FREEDOM-Tunnel-Allow', 'FREEDOM-WireGuard-Endpoint', 'FREEDOM-DHCPv4', 'FREEDOM-DHCPv6', 'FREEDOM-NDP')
 
 function Get-ActiveProfiles {
+    $firewallService = Get-Service -Name MpsSvc
+    if ($firewallService.Status -ne 'Running') { throw 'Windows Defender Firewall service is not running.' }
     $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
     if ($profiles.Count -ne 3) { throw 'Unable to enumerate all Windows Firewall profiles.' }
     foreach ($profile in $profiles) {
