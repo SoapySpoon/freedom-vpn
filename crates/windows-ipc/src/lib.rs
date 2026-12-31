@@ -137,6 +137,8 @@ mod platform {
     const MAX_PIPE_INSTANCES: u32 = 16;
 
     fn last_error(context: &str) -> IpcError {
+        // SAFETY: GetLastError has no pointer arguments and is valid on the
+        // current thread immediately after a failed Win32 operation.
         let code = unsafe { GetLastError() };
         IpcError::Io(format!("{context} (Windows error {code})"))
     }
@@ -145,6 +147,8 @@ mod platform {
         let mut sddl = PIPE_SDDL.encode_utf16().collect::<Vec<_>>();
         sddl.push(0);
         let mut descriptor: *mut c_void = null_mut();
+        // SAFETY: sddl is NUL-terminated and remains alive for the call;
+        // descriptor is a valid out-pointer and the optional size pointer is null.
         let converted = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl.as_ptr(),
@@ -172,12 +176,16 @@ mod platform {
             .in_buffer_size(PIPE_BUFFER_BYTES)
             .out_buffer_size(PIPE_BUFFER_BYTES);
 
+        // SAFETY: attributes and its security descriptor remain valid for the
+        // duration of CreateNamedPipe; Tokio consumes the descriptor synchronously.
         let result = unsafe {
             options.create_with_security_attributes_raw(
                 PIPE_NAME,
                 (&mut attributes as *mut SECURITY_ATTRIBUTES).cast(),
             )
         };
+        // SAFETY: descriptor was allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW
+        // and is released exactly once after CreateNamedPipe has copied its security descriptor.
         unsafe {
             LocalFree(descriptor);
         }
@@ -186,6 +194,8 @@ mod platform {
 
     fn authorize_client(pipe: &NamedPipeServer) -> Result<(), IpcError> {
         let mut session_id = u32::MAX;
+        // SAFETY: the pipe is a live connected server handle and session_id is
+        // a valid writable u32 for the duration of the Win32 call.
         let success = unsafe {
             GetNamedPipeClientSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id)
         };
@@ -200,6 +210,8 @@ mod platform {
 
     fn authorize_server(pipe: &NamedPipeClient) -> Result<(), IpcError> {
         let mut session_id = u32::MAX;
+        // SAFETY: the client owns a live connected pipe handle and session_id
+        // is a valid writable u32 for the duration of the Win32 call.
         let success = unsafe {
             GetNamedPipeServerSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id)
         };
