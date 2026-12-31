@@ -34,9 +34,10 @@ rejected. Each gateway is checked with the shared configuration validator.
 - Envelope size is limited to 512 KiB; decoded payload is limited to 256 KiB.
 - Directory schema version must be supported.
 - Sequence must be greater than or equal to the caller's minimum accepted
-  sequence. The application must persist the latest accepted sequence in
-  protected local storage; otherwise rollback protection does not survive
-  restarts.
+  sequence. The stateful DirectoryVerifier rejects repeated or lower
+  sequences during one process lifetime. The application must persist the
+  latest accepted sequence in protected local storage; otherwise rollback
+  protection does not survive restarts.
 - Issued-at timestamps may be at most five minutes in the future.
 - Expired directories are rejected.
 - Validity windows may not exceed seven days.
