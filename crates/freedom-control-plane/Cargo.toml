@@ -1,0 +1,32 @@
+[package]
+name = "freedom-control-plane"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Self-hosted FREEDOM VPN control plane and gateway command queue"
+
+[[bin]]
+name = "freedom-control-plane"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+ed25519-dalek.workspace = true
+freedom-directory = { path = "../freedom-directory" }
+freedom-gateway-protocol = { path = "../freedom-gateway-protocol" }
+freedom-provisioning = { path = "../freedom-provisioning" }
+hex.workspace = true
+ipnet.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+toml.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
