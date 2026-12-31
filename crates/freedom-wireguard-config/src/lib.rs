@@ -12,6 +12,7 @@ use base64::Engine;
 use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
 use std::collections::HashSet;
+use std::fmt;
 use std::net::IpAddr;
 use zeroize::Zeroizing;
 
@@ -36,6 +37,12 @@ pub enum WireGuardConfigError {
 
 pub struct WireGuardConfig {
     text: Zeroizing<String>,
+}
+
+impl fmt::Debug for WireGuardConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("WireGuardConfig([REDACTED])")
+    }
 }
 
 impl WireGuardConfig {
@@ -82,8 +89,9 @@ pub fn generate(
     }
 
     for server in &client.dns_servers {
-        validate_dns_server(server)
-            .map_err(|()| WireGuardConfigError::InvalidDnsServer(server.clone()))?;
+        if validate_dns_server(server).is_none() {
+            return Err(WireGuardConfigError::InvalidDnsServer(server.clone()));
+        }
     }
 
     let text = private_key.with_bytes(|bytes| {
@@ -162,12 +170,12 @@ fn validate_interface_addresses(
     Ok((has_ipv4, has_ipv6))
 }
 
-fn validate_dns_server(server: &str) -> Result<IpAddr, ()> {
-    let address: IpAddr = server.parse().map_err(|_| ())?;
+fn validate_dns_server(server: &str) -> Option<IpAddr> {
+    let address: IpAddr = server.parse().ok()?;
     if address.is_unspecified() || address.is_multicast() {
-        return Err(());
+        return None;
     }
-    Ok(address)
+    Some(address)
 }
 
 #[cfg(test)]
