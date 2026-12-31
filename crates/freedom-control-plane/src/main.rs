@@ -21,6 +21,7 @@ use freedom_provisioning::{sign_lease, ClientLeasePayload};
 use ipnet::{Ipv4Net, Ipv6Net};
 use rand::rngs::OsRng;
 use rand::RngCore;
+use nix::unistd::Uid;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -202,11 +203,11 @@ fn unix_time_now() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_root_only_file(path: &Path, maximum_bytes: u64) -> Result<Zeroizing<Vec<u8>>, String> {
+fn read_owner_only_file(path: &Path, maximum_bytes: u64) -> Result<Zeroizing<Vec<u8>>, String> {
     let metadata = fs::symlink_metadata(path).map_err(|_| "file unavailable")?;
     if metadata.file_type().is_symlink()
         || !metadata.is_file()
-        || metadata.uid() != 0
+        || metadata.uid() != Uid::current().as_raw()
         || metadata.mode() & 0o077 != 0
         || metadata.len() > maximum_bytes
     {
@@ -216,11 +217,11 @@ fn read_root_only_file(path: &Path, maximum_bytes: u64) -> Result<Zeroizing<Vec<
     Ok(Zeroizing::new(bytes))
 }
 
-fn verify_root_directory(path: &Path) -> Result<(), String> {
+fn verify_private_directory(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path).map_err(|_| "directory unavailable")?;
     if metadata.file_type().is_symlink()
         || !metadata.is_dir()
-        || metadata.uid() != 0
+        || metadata.uid() != Uid::current().as_raw()
         || metadata.mode() & 0o077 != 0
     {
         return Err("directory permissions invalid");
@@ -242,7 +243,7 @@ fn decode_key(value: &str) -> Result<[u8; 32], String> {
 }
 
 fn load_signing_key(path: &Path) -> Result<SigningKey, String> {
-    let bytes = read_root_only_file(path, MAX_KEY_FILE_BYTES)?;
+    let bytes = read_owner_only_file(path, MAX_KEY_FILE_BYTES)?;
     let encoded = std::str::from_utf8(&bytes).map_err(|_| "invalid key file")?.trim();
     let mut seed = Zeroizing::new(STANDARD.decode(encoded).map_err(|_| "invalid key file")?);
     if seed.len() != 32
@@ -290,11 +291,11 @@ fn constant_time_equal(left: &str, right: &str) -> bool {
 }
 
 fn initialize_database(path: &Path) -> Result<Connection, String> {
-    verify_root_directory(path.parent().ok_or("invalid database path")?)?;
+    verify_private_directory(path.parent().ok_or("invalid database path")?)?;
     if let Ok(metadata) = fs::symlink_metadata(path) {
         if metadata.file_type().is_symlink()
             || !metadata.is_file()
-            || metadata.uid() != 0
+            || metadata.uid() != Uid::current().as_raw()
             || metadata.mode() & 0o077 != 0
         {
             return Err("database permissions invalid");
@@ -353,8 +354,8 @@ fn initialize_database(path: &Path) -> Result<Connection, String> {
 }
 
 fn load_state(config_path: &Path) -> Result<AppState, String> {
-    verify_root_directory(config_path.parent().ok_or("invalid config path")?)?;
-    let config_bytes = read_root_only_file(config_path, MAX_CONFIG_BYTES)?;
+    verify_private_directory(config_path.parent().ok_or("invalid config path")?)?;
+    let config_bytes = read_owner_only_file(config_path, MAX_CONFIG_BYTES)?;
     let config_text = std::str::from_utf8(&config_bytes).map_err(|_| "invalid config encoding")?;
     let config: ControlPlaneConfig =
         toml::from_str(config_text).map_err(|_| "invalid control-plane config")?;
@@ -377,7 +378,7 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
         return Err("control plane must bind to loopback behind a TLS reverse proxy");
     }
 
-    let directory_bytes = read_root_only_file(&config.directory_envelope_path, MAX_DIRECTORY_BYTES)?;
+    let directory_bytes = read_owner_only_file(&config.directory_envelope_path, MAX_DIRECTORY_BYTES)?;
     let directory_envelope = String::from_utf8(directory_bytes.to_vec())
         .map_err(|_| "invalid directory envelope")?;
     let directory_root = decode_key(&config.directory_root_public_key)?;
@@ -392,7 +393,7 @@ fn load_state(config_path: &Path) -> Result<AppState, String> {
     let lease_signing_key = load_signing_key(&config.lease_signing_key_path)?;
     let command_signing_key = load_signing_key(&config.command_signing_key_path)?;
 
-    let token_bytes = read_root_only_file(&config.gateway_tokens_path, MAX_CONFIG_BYTES)?;
+    let token_bytes = read_owner_only_file(&config.gateway_tokens_path, MAX_CONFIG_BYTES)?;
     let token_text = std::str::from_utf8(&token_bytes).map_err(|_| "invalid gateway token file")?;
     let token_file: GatewayTokenFile =
         toml::from_str(token_text).map_err(|_| "invalid gateway token file")?;
@@ -1189,7 +1190,7 @@ pub async fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/etc/freedom-control-plane/control-plane.toml"));
     let state = load_state(&config_path)?;
-    let config_bytes = read_root_only_file(&config_path, MAX_CONFIG_BYTES)?;
+    let config_bytes = read_owner_only_file(&config_path, MAX_CONFIG_BYTES)?;
     let config_text = std::str::from_utf8(&config_bytes).map_err(|_| "invalid config")?;
     let config: ControlPlaneConfig = toml::from_str(config_text).map_err(|_| "invalid config")?;
     let listen_address: SocketAddr = config.listen_address.parse().map_err(|_| "invalid listen address")?;
