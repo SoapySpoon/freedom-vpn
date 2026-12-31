@@ -203,6 +203,10 @@ impl TunnelManager {
         private_key: &PrivateKey,
         mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
+        if unix_time_now()? >= lease.expires_at() {
+            self.firewall.enable()?;
+            return Err(RuntimeError::Lease(LeaseError::Expired));
+        }
         let gateway_id = lease.gateway_id();
         let client = directory.client_config(gateway_id)?;
         let gateway = client
