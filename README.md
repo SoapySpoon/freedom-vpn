@@ -18,7 +18,7 @@ Free, open-source, privacy-first VPN for everyone.
 - Rust workspace with a platform-independent connection state model.
 - Strict versioned configuration parsing and semantic validation.
 - Ed25519-signed gateway-directory verification with expiry and sequence checks.
-- Bounded, versioned client-service IPC message types, length-prefixed framing, and a platform-independent request orchestrator.
+- Bounded, versioned client-service IPC message types, length-prefixed framing, per-connection replay checks, and a platform-independent request orchestrator.
 - Redacted, non-serializable, zeroizing in-memory private-key wrapper.
 - Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
