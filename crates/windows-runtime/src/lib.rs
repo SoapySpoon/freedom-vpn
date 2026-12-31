@@ -187,6 +187,27 @@ impl TunnelManager {
         Ok(verified)
     }
 
+    /// Verify a lease against the public key derived from a locally held
+    /// private key, avoiding caller-supplied key identity.
+    pub fn verify_lease_for_private_key(
+        &self,
+        envelope_json: &str,
+        trusted_provisioning_key: &[u8; 32],
+        directory: &VerifiedDirectory,
+        private_key: &PrivateKey,
+    ) -> Result<VerifiedClientLease, RuntimeError> {
+        let client_public_key = self
+            .cli
+            .public_key_for_private(private_key)?
+            .to_base64();
+        self.verify_lease(
+            envelope_json,
+            trusted_provisioning_key,
+            directory,
+            &client_public_key,
+        )
+    }
+
     /// Generate a client keypair using the installed official wg.exe tool.
     /// The private key is returned only in a zeroizing, non-printable wrapper.
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
@@ -467,6 +488,16 @@ impl TunnelManager {
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
+    pub fn verify_lease_for_private_key(
+        &self,
+        _envelope_json: &str,
+        _trusted_provisioning_key: &[u8; 32],
+        _directory: &VerifiedDirectory,
+        _private_key: &PrivateKey,
+    ) -> Result<VerifiedClientLease, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
     pub fn verify_lease(
         &self,
         _envelope_json: &str,
