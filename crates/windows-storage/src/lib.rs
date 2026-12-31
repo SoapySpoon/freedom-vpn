@@ -8,8 +8,9 @@
 //! this crate. The caller must run as Local System for DPAPI compatibility
 //! with the official WireGuard tunnel service.
 
-use freedom_windows_dpapi::{protect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
+use freedom_windows_dpapi::{protect_for_wireguard, unprotect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
 use freedom_wireguard_config::WireGuardConfig;
+use freedom_secrets::{PrivateKey, PrivateKeyError};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -30,6 +31,8 @@ pub enum StoreError {
     LeaseSequenceRollback,
     InvalidLeaseSequence,
     LeaseKeyMismatch,
+    InvalidWireGuardConfiguration,
+    PrivateKey(PrivateKeyError),
     Dpapi(DpapiError),
 }
 
@@ -51,6 +54,8 @@ impl fmt::Display for StoreError {
             Self::LeaseSequenceRollback => formatter.write_str("client lease sequence rollback was rejected"),
             Self::InvalidLeaseSequence => formatter.write_str("protected client lease sequence state is invalid"),
             Self::LeaseKeyMismatch => formatter.write_str("stored client lease sequence belongs to a different client key"),
+            Self::InvalidWireGuardConfiguration => formatter.write_str("stored WireGuard configuration is invalid"),
+            Self::PrivateKey(_) => formatter.write_str("stored WireGuard private key is invalid"),
             Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
         }
     }
@@ -201,6 +206,18 @@ mod imp {
                 .and_then(|()| file.sync_all())
                 .map_err(|error| StoreError::Io(error.to_string()))?;
             Ok(path)
+        }
+
+        /// Decrypt the protected WireGuard configuration under Local System
+        /// and recover its private key into the non-printable zeroizing wrapper.
+        /// The decrypted configuration buffer is zeroized when this method returns.
+        pub fn read_wireguard_private_key(
+            &self,
+            tunnel_name: &str,
+        ) -> Result<PrivateKey, StoreError> {
+            let encrypted = self.read_encrypted_config(tunnel_name)?;
+            let plaintext = unprotect_for_wireguard(&encrypted, tunnel_name)?;
+            extract_private_key(&plaintext)
         }
 
         /// Location for the firewall script's protected recovery snapshot.
@@ -446,6 +463,13 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
+    pub fn read_wireguard_private_key(
+        &self,
+        _tunnel_name: &str,
+    ) -> Result<PrivateKey, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
     pub fn read_encrypted_config(&self, _tunnel_name: &str) -> Result<Vec<u8>, StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
@@ -485,6 +509,73 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 }
+
+fn extract_private_key(plaintext: &[u8]) -> Result<PrivateKey, StoreError> {
+    let text = std::str::from_utf8(plaintext)
+        .map_err(|_| StoreError::InvalidWireGuardConfiguration)?;
+    let mut in_interface = false;
+    let mut interface_seen = false;
+    let mut peer_seen = false;
+    let mut encoded_key: Option<&str> = None;
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            match line {
+                "[Interface]" if !interface_seen && !peer_seen => {
+                    interface_seen = true;
+                    in_interface = true;
+                }
+                "[Peer]" if interface_seen && !peer_seen => {
+                    in_interface = false;
+                    peer_seen = true;
+                }
+                _ => return Err(StoreError::InvalidWireGuardConfiguration),
+            }
+            continue;
+        }
+
+        if let Some((name, value)) = line.split_once('=') {
+            if name.trim() == "PrivateKey" {
+                if !in_interface || encoded_key.is_some() {
+                    return Err(StoreError::InvalidWireGuardConfiguration);
+                }
+                encoded_key = Some(value.trim());
+            }
+        }
+    }
+
+    if !interface_seen || !peer_seen {
+        return Err(StoreError::InvalidWireGuardConfiguration);
+    }
+    let encoded_key = encoded_key.ok_or(StoreError::InvalidWireGuardConfiguration)?;
+    PrivateKey::from_base64(encoded_key).map_err(StoreError::PrivateKey)
+}
+
+    #[test]
+    fn extracts_private_key_from_interface_only() {
+        let config = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
+        let key = extract_private_key(config).unwrap();
+        assert_eq!(format!("{key:?}"), "PrivateKey([REDACTED])");
+    }
+
+    #[test]
+    fn rejects_private_key_outside_interface_or_duplicate() {
+        let outside = b"[Interface]\nAddress = 10.8.0.2/32\n[Peer]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
+        assert_eq!(
+            extract_private_key(outside),
+            Err(StoreError::InvalidWireGuardConfiguration)
+        );
+
+        let duplicate = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
+        assert_eq!(
+            extract_private_key(duplicate),
+            Err(StoreError::InvalidWireGuardConfiguration)
+        );
+    }
 
 #[cfg(test)]
 mod tests {
