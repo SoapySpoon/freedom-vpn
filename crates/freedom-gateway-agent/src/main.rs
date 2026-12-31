@@ -15,7 +15,7 @@ mod agent {
     use reqwest::{Client, StatusCode, Url};
     use serde::{Deserialize, Serialize};
     use std::fs::{self, File, OpenOptions};
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::{Ipv4Addr, Ipv6Addr};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     use std::path::{Path, PathBuf};
@@ -585,6 +585,9 @@ mod agent {
         agent.run().await
     }
 }
+
+#[cfg(unix)]
+use std::path::PathBuf;
 
 #[cfg(unix)]
 #[tokio::main]
