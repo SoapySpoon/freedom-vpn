@@ -57,10 +57,11 @@ service must only complete these transitions after verifying that the
 corresponding firewall and tunnel operations succeeded.
 
 WireGuard's native WFP filters are held in a dynamic session and are removed
-when the tunnel service exits. A separate persistent FREEDOM guard is still
-required to cover service crashes and restart gaps. Recovery must be designed
-and tested before production use; a broken service must not leave the user
-permanently without a safe, documented recovery path.
+when the tunnel service exits. The repository now includes a separate
+persistent Windows Firewall outbound-block guard and emergency recovery
+script intended to cover service crashes and restart gaps. This implementation
+has not yet been run on Windows; its effective policy, crash persistence, and
+recovery behavior must be verified before production use.
 
 ## WireGuard integration
 
@@ -97,9 +98,9 @@ A reachable endpoint alone is not proof of authenticated gateway identity.
 
 This crate is an unprivileged policy model. It does not yet:
 
-- Install a separate persistent FREEDOM firewall guard that survives tunnel-service crashes.
+- Verify the persistent FREEDOM firewall guard against real Windows Firewall profiles, service crashes, and reboot.
 - Create FREEDOM's own Windows service host and authenticated IPC transport.
-- Install or configure a WireGuard adapter.
+- Verify WireGuard adapter creation and lifecycle on supported Windows versions.
 - Authenticate a live gateway or inspect a live tunnel.
 - Change routes or DNS settings.
 - Guarantee leak prevention on a real machine.
