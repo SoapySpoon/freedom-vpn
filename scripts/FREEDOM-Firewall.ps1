@@ -51,7 +51,7 @@ function Ensure-Rule($name, $create) {
 }
 
 function Ensure-BaseRules {
-    if ([string]::IsNullOrWhiteSpace($WireGuardExe) -or -not [System.IO.Path]::IsPathFullyQualified($WireGuardExe) -or -not (Test-Path -LiteralPath $WireGuardExe -PathType Leaf)) {
+    if ([string]::IsNullOrWhiteSpace($WireGuardExe) -or -not [System.IO.Path]::IsPathRooted($WireGuardExe) -or -not (Test-Path -LiteralPath $WireGuardExe -PathType Leaf)) {
         throw 'The official WireGuard executable path is invalid.'
     }
     if ([string]::IsNullOrWhiteSpace($GatewayAddress) -or $GatewayPort -lt 1 -or $GatewayPort -gt 65535) {
