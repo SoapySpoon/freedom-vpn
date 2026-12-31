@@ -25,6 +25,8 @@ pub enum StoreError {
     ConfigMissing,
     ConfigTooLarge,
     ScriptTooLarge,
+    DirectorySequenceRollback,
+    InvalidDirectorySequence,
     Dpapi(DpapiError),
 }
 
@@ -41,6 +43,8 @@ impl fmt::Display for StoreError {
             Self::ConfigMissing => formatter.write_str("protected tunnel configuration does not exist"),
             Self::ConfigTooLarge => formatter.write_str("protected tunnel configuration exceeds the size limit"),
             Self::ScriptTooLarge => formatter.write_str("embedded firewall script exceeds the size limit"),
+            Self::DirectorySequenceRollback => formatter.write_str("gateway directory sequence rollback was rejected"),
+            Self::InvalidDirectorySequence => formatter.write_str("protected gateway directory sequence state is invalid"),
             Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
         }
     }
@@ -197,6 +201,74 @@ mod imp {
         pub fn firewall_state_path(&self) -> PathBuf {
             self.directory.join("firewall-state.json")
         }
+        /// Load the highest gateway-directory sequence accepted by this
+        /// Windows installation. Missing state is treated as first use;
+        /// corrupt state is an error and must never silently reset to zero.
+        pub fn load_directory_sequence(&self) -> Result<u64, StoreError> {
+            let path = self.directory.join("directory-sequence.txt");
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(StoreError::ReparsePoint);
+            }
+
+            let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
+            let mut bounded = file.take(65);
+            let mut bytes = Vec::new();
+            bounded
+                .read_to_end(&mut bytes)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            if bytes.len() > 64 {
+                return Err(StoreError::InvalidDirectorySequence);
+            }
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|_| StoreError::InvalidDirectorySequence)?;
+            let mut lines = text.lines();
+            if lines.next() != Some("FREEDOM-DIRECTORY-SEQUENCE-V1") {
+                return Err(StoreError::InvalidDirectorySequence);
+            }
+            let sequence = lines
+                .next()
+                .ok_or(StoreError::InvalidDirectorySequence)?
+                .parse::<u64>()
+                .map_err(|_| StoreError::InvalidDirectorySequence)?;
+            if sequence == 0 || lines.next().is_some() || !text.ends_with('\n') {
+                return Err(StoreError::InvalidDirectorySequence);
+            }
+            Ok(sequence)
+        }
+
+        /// Persist a new directory sequence without allowing rollback.
+        /// A partial write causes subsequent loads to fail closed.
+        pub fn save_directory_sequence(&self, sequence: u64) -> Result<(), StoreError> {
+            if sequence == 0 {
+                return Err(StoreError::InvalidDirectorySequence);
+            }
+            let current = self.load_directory_sequence()?;
+            if sequence < current {
+                return Err(StoreError::DirectorySequenceRollback);
+            }
+
+            let path = self.directory.join("directory-sequence.txt");
+            if path.exists() {
+                reject_reparse_point(&path)?;
+            }
+            let contents = format!("FREEDOM-DIRECTORY-SEQUENCE-V1\\n{sequence}\\n");
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&path)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            file.write_all(contents.as_bytes())
+                .and_then(|()| file.sync_all())
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            Ok(())
+        }
+
 
         /// Remove the encrypted file after the tunnel service has stopped.
         pub fn remove_config(&self, tunnel_name: &str) -> Result<(), StoreError> {
@@ -299,6 +371,14 @@ impl ProtectedConfigStore {
     pub fn firewall_state_path(&self) -> PathBuf {
         PathBuf::new()
     }
+    pub fn load_directory_sequence(&self) -> Result<u64, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn save_directory_sequence(&self, _sequence: u64) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
 
     pub fn remove_config(&self, _tunnel_name: &str) -> Result<(), StoreError> {
         Err(StoreError::UnsupportedPlatform)
