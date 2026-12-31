@@ -31,5 +31,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
+      - name: Resolve workspace lockfile
+        run: cargo generate-lockfile
       - name: Check dependency advisories, licenses, bans, and sources
         run: cargo deny check
