@@ -266,7 +266,43 @@ impl ServiceOrchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use ed25519_dalek::{Signer, SigningKey};
     use freedom_config::ClientConfig;
+
+    const DIRECTORY_PAYLOAD: &str = r#"{
+        "schema_version": 1,
+        "sequence": 3,
+        "issued_at": 1000,
+        "expires_at": 2000,
+        "gateways": [{
+            "id": "gateway-east",
+            "name": "Example gateway",
+            "endpoint": "198.51.100.20:51820",
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        }]
+    }"#;
+
+    fn verified_directory() -> VerifiedDirectory {
+        let key = SigningKey::from_bytes(&[9_u8; 32]);
+        let mut signed_message = b"FREEDOM VPN gateway directory v1\\0".to_vec();
+        signed_message.extend_from_slice(DIRECTORY_PAYLOAD.as_bytes());
+        let signature = key.sign(&signed_message);
+        let envelope = serde_json::json!({
+            "payload": STANDARD.encode(DIRECTORY_PAYLOAD.as_bytes()),
+            "signature": STANDARD.encode(signature.to_bytes())
+        })
+        .to_string();
+
+        VerifiedDirectory::verify(
+            &envelope,
+            &key.verifying_key().to_bytes(),
+            1500,
+            3,
+        )
+        .unwrap()
+    }
 
     const VALID_CONFIG: &str = r#"{
         "schema_version": 1,
@@ -342,6 +378,20 @@ mod tests {
         second
             .dispatch(&mut service, &request(1, ClientCommand::GetStatus))
             .unwrap();
+    }
+
+    #[test]
+    fn builds_service_configuration_from_verified_directory() {
+        let directory = verified_directory();
+        let service = ServiceOrchestrator::from_verified_directory(
+            &directory,
+            "gateway-east".into(),
+            vec!["1.1.1.1".into()],
+        )
+        .unwrap();
+
+        assert_eq!(service.configuration().gateways.len(), 1);
+        assert_eq!(service.configuration().default_gateway, "gateway-east");
     }
 
     #[test]
