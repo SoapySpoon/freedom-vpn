@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn rejects_loopback_dns_server() {
-        let input = VALID.replace("\\"10.8.0.1\\"", "\\"127.0.0.1\\" );
+        let input = VALID.replace(r#""10.8.0.1""#, r#""127.0.0.1""#);
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::InvalidDnsServer("127.0.0.1".into()))
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn rejects_multicast_dns_server() {
-        let input = VALID.replace("\\"10.8.0.1\\"", "\\"224.0.0.1\\" );
+        let input = VALID.replace(r#""10.8.0.1""#, r#""224.0.0.1""#);
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::InvalidDnsServer("224.0.0.1".into()))
