@@ -11,7 +11,6 @@
 
 use freedom_protocol::{ClientFrame, ServerFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION};
 use std::fmt;
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
