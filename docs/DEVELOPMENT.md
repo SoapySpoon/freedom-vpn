@@ -33,6 +33,7 @@ be described as production-ready solely because unit tests pass.
 - [x] Reject unknown fields, unsupported protocol versions, zero request IDs, and malformed gateway IDs.
 - [x] Map internal service states to constrained public states without confusing Verifying and Protected.
 - [x] Add platform-independent request dispatch and connect/disconnect lifecycle coordination.
+- [x] Enforce strictly increasing request IDs per IPC session to reject replayed requests.
 - [ ] Implement a Windows named-pipe transport with restrictive security descriptors.
 - [ ] Authenticate and authorize the connecting Windows caller.
 - [ ] Implement a Windows service with least privilege and explicit service recovery.
