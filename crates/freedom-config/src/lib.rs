@@ -97,10 +97,12 @@ impl ClientConfig {
             if gateway.name.trim().is_empty() || gateway.name.len() > 80 {
                 return Err(ConfigError::InvalidGatewayName(gateway.id.clone()));
             }
-            validate_endpoint(&gateway.endpoint)
-                .map_err(|()| ConfigError::InvalidEndpoint(gateway.id.clone()))?;
-            validate_public_key(&gateway.public_key)
-                .map_err(|()| ConfigError::InvalidPublicKey(gateway.id.clone()))?;
+            if validate_endpoint(&gateway.endpoint).is_none() {
+                return Err(ConfigError::InvalidEndpoint(gateway.id.clone()));
+            }
+            if !validate_public_key(&gateway.public_key) {
+                return Err(ConfigError::InvalidPublicKey(gateway.id.clone()));
+            }
         }
 
         if !ids.contains(self.default_gateway.as_str()) {
@@ -110,8 +112,9 @@ impl ClientConfig {
         }
 
         for server in &self.dns_servers {
-            validate_dns_server(server)
-                .map_err(|()| ConfigError::InvalidDnsServer(server.clone()))?;
+            if validate_dns_server(server).is_none() {
+                return Err(ConfigError::InvalidDnsServer(server.clone()));
+            }
         }
 
         Ok(())
@@ -132,31 +135,29 @@ fn valid_identifier(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-fn validate_endpoint(value: &str) -> Result<SocketAddr, ()> {
-    let address: SocketAddr = value.parse().map_err(|_| ())?;
+fn validate_endpoint(value: &str) -> Option<SocketAddr> {
+    let address: SocketAddr = value.parse().ok()?;
     if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
-        return Err(());
+        return None;
     }
-    Ok(address)
+    Some(address)
 }
 
-fn validate_public_key(value: &str) -> Result<(), ()> {
-    let decoded = STANDARD.decode(value).map_err(|_| ())?;
-    if decoded.len() != 32 || STANDARD.encode(&decoded) != value {
-        return Err(());
-    }
-    if decoded.iter().all(|byte| *byte == 0) {
-        return Err(());
-    }
-    Ok(())
+fn validate_public_key(value: &str) -> bool {
+    let Ok(decoded) = STANDARD.decode(value) else {
+        return false;
+    };
+    decoded.len() == 32
+        && STANDARD.encode(&decoded) == value
+        && decoded.iter().any(|byte| *byte != 0)
 }
 
-fn validate_dns_server(value: &str) -> Result<IpAddr, ()> {
-    let address: IpAddr = value.parse().map_err(|_| ())?;
+fn validate_dns_server(value: &str) -> Option<IpAddr> {
+    let address: IpAddr = value.parse().ok()?;
     if address.is_unspecified() || address.is_multicast() {
-        return Err(());
+        return None;
     }
-    Ok(address)
+    Some(address)
 }
 
 #[cfg(test)]
@@ -214,23 +215,23 @@ mod tests {
 
     #[test]
     fn rejects_domain_endpoints_to_avoid_implicit_dns() {
-        assert!(validate_endpoint("vpn.example.com:51820").is_err());
+        assert!(validate_endpoint("vpn.example.com:51820").is_none());
     }
 
     #[test]
     fn rejects_zero_port_and_unspecified_address() {
-        assert!(validate_endpoint("198.51.100.10:0").is_err());
-        assert!(validate_endpoint("0.0.0.0:51820").is_err());
+        assert!(validate_endpoint("198.51.100.10:0").is_none());
+        assert!(validate_endpoint("0.0.0.0:51820").is_none());
     }
 
     #[test]
     fn rejects_invalid_or_zero_public_keys() {
-        assert!(validate_public_key("not-base64").is_err());
-        assert!(validate_public_key("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").is_err());
+        assert!(!validate_public_key("not-base64"));
+        assert!(!validate_public_key("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
     }
 
     #[test]
     fn rejects_unspecified_dns_server() {
-        assert!(validate_dns_server("0.0.0.0").is_err());
+        assert!(validate_dns_server("0.0.0.0").is_none());
     }
 }
