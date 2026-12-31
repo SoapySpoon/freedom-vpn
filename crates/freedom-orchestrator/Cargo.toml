@@ -1,0 +1,15 @@
+[package]
+name = "freedom-orchestrator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Request dispatch and lifecycle coordination for FREEDOM VPN service"
+
+[dependencies]
+freedom-config = { path = "../freedom-config" }
+freedom-protocol = { path = "../freedom-protocol" }
+freedom-windows-platform = { path = "../windows-platform" }
+
+[lints]
+workspace = true
