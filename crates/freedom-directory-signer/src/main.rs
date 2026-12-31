@@ -118,7 +118,7 @@ fn validate_payload(payload: &DirectoryPayload, now: u64) -> Result<(), Box<dyn 
         schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
         default_gateway,
         dns_mode: DnsMode::TunnelOnly,
-        dns_servers: Vec::new(),
+        dns_servers: payload.dns_servers.clone(),
         gateways: payload.gateways.clone(),
     };
     config.validate()?;
