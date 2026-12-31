@@ -38,13 +38,14 @@ Implemented:
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
 - Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores generated DPAPI-encrypted WireGuard configuration blobs only.
+- Windows runtime code that invokes the official WireGuard CLI to install/remove tunnel services and checks recent handshakes against the expected peer key (not yet run on Windows).
 - Dependency update configuration and cargo-deny policy checks in CI.
 - Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
 Not implemented:
 - Production trust-root provisioning, key rotation/revocation, and durable rollback-state storage.
 - Secure key generation or an integrated end-to-end private-key lifecycle using the storage primitives.
-- Live WireGuard tunnel or production gateway.
+- Verified live WireGuard tunnel operation or production gateway.
 - WireGuard-compatible DPAPI blob interoperability test against the official Windows client.
 - Windows named-pipe transport, service process, caller authorization, or network enforcement.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
