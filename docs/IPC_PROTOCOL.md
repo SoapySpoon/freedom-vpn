@@ -18,7 +18,10 @@ Each message is encoded as:
 
 The maximum payload is 65,536 bytes. Zero-length and oversized frames are
 rejected before payload allocation. A truncated header or payload is an I/O
-error. Each message carries protocol version 1 and a non-zero request ID.
+error. Each message carries protocol version 1 and a non-zero request ID. Within a
+single authenticated pipe connection, request IDs must increase strictly;
+the orchestrator's per-connection RequestSession rejects duplicate and
+out-of-order IDs. A new session is created for each new pipe connection.
 
 ## Request surface
 
