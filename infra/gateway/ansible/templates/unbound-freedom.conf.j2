@@ -1,0 +1,27 @@
+server:
+    interface: 0.0.0.0
+    interface: ::0
+
+    access-control: 127.0.0.0/8 allow
+    access-control: ::1 allow
+    access-control: {{ wg_client_ipv4_subnet }} allow
+    access-control: {{ wg_client_ipv6_prefix }} allow
+
+    do-ip4: yes
+    do-ip6: yes
+    do-udp: yes
+    do-tcp: yes
+
+    qname-minimisation: yes
+    qname-minimisation-strict: no
+    harden-dnssec-stripped: yes
+    hide-identity: yes
+    hide-version: yes
+    minimal-responses: yes
+    prefetch: yes
+
+    verbosity: 0
+    log-queries: no
+    log-replies: no
+    use-syslog: no
+    logfile: ""
