@@ -20,8 +20,8 @@ ProgramData directory.
 
 The intended encryption and decryption identity is Local System, matching the
 official WireGuard tunnel service. The persistent firewall guard refuses to
-run unless its caller is Local System. The Windows service host that owns the
-keypair and tunnel lifecycle is not yet implemented.
+run unless its caller is Local System. The Windows service host and named-pipe transport now exist, but the host is
+not yet integrated with key generation, signed provisioning, or tunnel lifecycle.
 
 ## Privacy rules
 
@@ -35,8 +35,9 @@ keypair and tunnel lifecycle is not yet implemented.
 
 ## Remaining work
 
-The key-generation code and DPAPI configuration-storage primitives exist,
-but end-to-end provisioning, durable key lifecycle management, rotation,
-revocation, and service-host integration remain incomplete. The DPAPI blob
+The key-generation code, DPAPI configuration storage, and a Local System
+DPAPI recovery path for the private key exist. The recovered key is returned
+only in the zeroizing `PrivateKey` wrapper. End-to-end provisioning, durable
+key rotation, revocation, and service-host integration remain incomplete. The DPAPI blob
 format must still be verified against a pinned official WireGuard Windows
 release.
