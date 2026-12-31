@@ -265,7 +265,9 @@ fn validate_payload(
         .parse()
         .map_err(|_| LeaseError::AddressOutsideGatewayNetwork)?;
 
-    if !ipv4_network.contains(&client_ipv4)
+    if client_ipv4.to_string() != payload.client_ipv4_address
+        || client_ipv6.to_string() != payload.client_ipv6_address
+        || !ipv4_network.contains(&client_ipv4)
         || client_ipv4 == ipv4_network.network()
         || client_ipv4 == ipv4_network.broadcast()
         || client_ipv4 == server_ipv4
