@@ -4,6 +4,8 @@
 //! uses proof-of-work for anonymous registration, queues signed peer commands,
 //! and issues key-bound client leases only after gateway acknowledgement.
 
+#[cfg(unix)]
+mod server {
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, Response, StatusCode};
@@ -1138,15 +1140,8 @@ fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-#[tokio::main]
-async fn main() {
-    if run().await.is_err() {
-        eprintln!("freedom-control-plane: startup or runtime failure; check protected configuration and service permissions");
-        std::process::exit(1);
-    }
-}
 
-async fn run() -> Result<(), String> {
+pub async fn run() -> Result<(), String> {
     let config_path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
@@ -1199,3 +1194,19 @@ fn allocate_addresses(
     Ok((ipv4, ipv6))
 }
 
+
+}
+
+#[cfg(unix)]
+#[tokio::main]
+async fn main() {
+    if server::run().await.is_err() {
+        eprintln!("freedom-control-plane: startup or runtime failure; check protected configuration and service permissions");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("freedom-control-plane is supported only on Unix server hosts.");
+}
