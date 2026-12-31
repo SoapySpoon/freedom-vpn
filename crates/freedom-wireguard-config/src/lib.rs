@@ -11,6 +11,8 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
+use ipnet::{Ipv4Net, Ipv6Net};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::collections::HashSet;
 use std::fmt;
 use zeroize::Zeroizing;
@@ -76,7 +78,7 @@ pub fn generate(
         return Err(WireGuardConfigError::InvalidMtu(mtu));
     }
 
-    let (has_ipv4, has_ipv6) = validate_interface_addresses(interface_addresses)?;
+    let (has_ipv4, has_ipv6) = validate_interface_addresses(interface_addresses, gateway)?;
     if !has_ipv4 {
         return Err(WireGuardConfigError::MissingIpv4Address);
     }
@@ -112,6 +114,7 @@ pub fn generate(
 
 fn validate_interface_addresses(
     addresses: &[String],
+    gateway: &freedom_config::Gateway,
 ) -> Result<(bool, bool), WireGuardConfigError> {
     if addresses.is_empty() {
         return Err(WireGuardConfigError::MissingIpv4Address);
@@ -119,6 +122,15 @@ fn validate_interface_addresses(
     if addresses.len() > MAX_INTERFACE_ADDRESSES {
         return Err(WireGuardConfigError::TooManyInterfaceAddresses);
     }
+
+    let ipv4_network: Ipv4Net = gateway.client_ipv4_network.parse()
+        .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
+    let ipv6_network: Ipv6Net = gateway.client_ipv6_prefix.parse()
+        .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
+    let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
+        .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
+    let server_ipv6: Ipv6Addr = gateway.server_ipv6_address.parse()
+        .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
 
     let mut seen = HashSet::with_capacity(addresses.len());
     let mut has_ipv4 = false;
@@ -135,26 +147,35 @@ fn validate_interface_addresses(
             .parse()
             .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
 
-        if !seen.insert(ip) {
-            return Err(WireGuardConfigError::DuplicateInterfaceAddress(
-                address.clone(),
-            ));
+        if ip.to_string() != ip_text || prefix.to_string() != prefix_text || !seen.insert(ip) {
+            return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
         }
 
         match ip {
             IpAddr::V4(value) => {
-                if prefix == 0 || prefix > 32 || value.is_unspecified() || value.is_multicast() || value.is_loopback() {
-                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
-                        address.clone(),
-                    ));
+                if prefix != 32
+                    || !ipv4_network.contains(&value)
+                    || value == ipv4_network.network()
+                    || value == ipv4_network.broadcast()
+                    || value == server_ipv4
+                    || value.is_unspecified()
+                    || value.is_multicast()
+                    || value.is_loopback()
+                {
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
                 }
                 has_ipv4 = true;
             }
             IpAddr::V6(value) => {
-                if prefix == 0 || prefix > 128 || value.is_unspecified() || value.is_multicast() || value.is_loopback() {
-                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
-                        address.clone(),
-                    ));
+                if prefix != 128
+                    || !ipv6_network.contains(&value)
+                    || value == ipv6_network.network()
+                    || value == server_ipv6
+                    || value.is_unspecified()
+                    || value.is_multicast()
+                    || value.is_loopback()
+                {
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
                 }
                 has_ipv6 = true;
             }
