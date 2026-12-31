@@ -14,10 +14,15 @@
 use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
 use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
-use freedom_windows_storage::{ProtectedConfigStore, StoreError};
-use freedom_windows_wireguard::{
-    FullTunnelEvidence, WireGuardCli, WireGuardError, DEFAULT_MAX_HANDSHAKE_AGE_SECS,
-};
+use freedom_windows_storage::StoreError;
+#[cfg(windows)]
+use freedom_windows_storage::ProtectedConfigStore;
+use freedom_windows_wireguard::{FullTunnelEvidence, WireGuardError};
+#[cfg(windows)]
+use freedom_windows_wireguard::{WireGuardCli, DEFAULT_MAX_HANDSHAKE_AGE_SECS};
+use freedom_windows_firewall::FirewallError;
+#[cfg(windows)]
+use freedom_windows_firewall::FirewallGuard;
 use std::fmt;
 
 pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
@@ -30,6 +35,7 @@ pub enum RuntimeError {
     GatewayNotFound,
     InvalidWireGuardConfiguration(WireGuardConfigError),
     Storage(StoreError),
+    Firewall(FirewallError),
     WireGuard(WireGuardError),
     ClockUnavailable,
     HandshakeTimeout,
@@ -44,6 +50,7 @@ impl fmt::Display for RuntimeError {
             Self::GatewayNotFound => formatter.write_str("selected gateway is not in the validated directory"),
             Self::InvalidWireGuardConfiguration(error) => write!(formatter, "invalid WireGuard configuration: {error:?}"),
             Self::Storage(error) => write!(formatter, "protected configuration storage failed: {error}"),
+            Self::Firewall(error) => write!(formatter, "persistent firewall guard failed: {error}"),
             Self::WireGuard(error) => write!(formatter, "WireGuard operation failed: {error}"),
             Self::ClockUnavailable => formatter.write_str("system clock is before the Unix epoch"),
             Self::HandshakeTimeout => formatter.write_str("gateway handshake did not become ready before timeout"),
@@ -57,6 +64,12 @@ impl std::error::Error for RuntimeError {}
 impl From<StoreError> for RuntimeError {
     fn from(error: StoreError) -> Self {
         Self::Storage(error)
+    }
+}
+
+impl From<FirewallError> for RuntimeError {
+    fn from(error: FirewallError) -> Self {
+        Self::Firewall(error)
     }
 }
 
@@ -91,6 +104,7 @@ impl TunnelHandle {
 pub struct TunnelManager {
     cli: WireGuardCli,
     store: ProtectedConfigStore,
+    firewall: FirewallGuard,
 }
 
 #[cfg(windows)]
@@ -99,7 +113,12 @@ impl TunnelManager {
     pub fn new() -> Result<Self, RuntimeError> {
         let cli = WireGuardCli::discover()?;
         let store = ProtectedConfigStore::new()?;
-        Ok(Self { cli, store })
+        let firewall = FirewallGuard::new()?;
+        Ok(Self {
+            cli,
+            store,
+            firewall,
+        })
     }
 
     /// Create and start a full-tunnel WireGuard service and verify a recent
@@ -124,13 +143,31 @@ impl TunnelManager {
 
         let config = generate(client, gateway_id, private_key, interface_addresses, mtu)
             .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
-        let config_path = self
-            .store
-            .write_wireguard_config(DEFAULT_TUNNEL_NAME, &config)?;
+        self.firewall
+            .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
 
-        // The config file is intentionally retained if installation fails:
-        // the official installer may have partially created a service.
-        self.cli.install_tunnel_service(&config_path)?;
+        let config_path = match self
+            .store
+            .write_wireguard_config(DEFAULT_TUNNEL_NAME, &config)
+        {
+            Ok(path) => path,
+            Err(error) => {
+                if self.firewall.restore().is_err() {
+                    return Err(RuntimeError::CleanupFailed);
+                }
+                return Err(RuntimeError::Storage(error));
+            }
+        };
+
+        // If installation fails, attempt an orderly uninstall before
+        // restoring the original firewall policy. If service state is
+        // ambiguous, keep the persistent outbound block in place.
+        if let Err(error) = self.cli.install_tunnel_service(&config_path) {
+            if self.cleanup_failed_start().is_err() {
+                return Err(RuntimeError::CleanupFailed);
+            }
+            return Err(RuntimeError::WireGuard(error));
+        }
 
         for _ in 0..DEFAULT_HANDSHAKE_TIMEOUT_SECS {
             let now = match unix_time_now() {
@@ -149,6 +186,21 @@ impl TunnelManager {
                 DEFAULT_MAX_HANDSHAKE_AGE_SECS,
             ) {
                 Ok(handshake) => {
+                    if let Err(error) = self
+                        .firewall
+                        .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)
+                    {
+                        if self.cleanup_failed_start().is_err() {
+                            return Err(RuntimeError::CleanupFailed);
+                        }
+                        return Err(RuntimeError::Firewall(error));
+                    }
+                    if let Err(error) = self.firewall.verify() {
+                        if self.cleanup_failed_start().is_err() {
+                            return Err(RuntimeError::CleanupFailed);
+                        }
+                        return Err(RuntimeError::Firewall(error));
+                    }
                     return Ok(TunnelHandle {
                         tunnel_name: DEFAULT_TUNNEL_NAME.to_owned(),
                         gateway_id: gateway.id.clone(),
@@ -177,12 +229,14 @@ impl TunnelManager {
     pub fn stop(&self, handle: &TunnelHandle) -> Result<(), RuntimeError> {
         self.cli.uninstall_tunnel_service(&handle.tunnel_name)?;
         self.store.remove_config(&handle.tunnel_name)?;
+        self.firewall.restore()?;
         Ok(())
     }
 
     fn cleanup_failed_start(&self) -> Result<(), RuntimeError> {
         self.cli.uninstall_tunnel_service(DEFAULT_TUNNEL_NAME)?;
         self.store.remove_config(DEFAULT_TUNNEL_NAME)?;
+        self.firewall.restore()?;
         Ok(())
     }
 }
