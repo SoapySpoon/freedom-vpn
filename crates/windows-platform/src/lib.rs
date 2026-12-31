@@ -116,10 +116,14 @@ mod tests {
     #[test]
     fn firewall_is_prepared_before_tunnel_startup() {
         let plan = startup_plan();
-        let firewall = plan.actions.iter()
+        let firewall = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::PrepareRestrictedFirewall)
             .unwrap();
-        let tunnel = plan.actions.iter()
+        let tunnel = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
 
