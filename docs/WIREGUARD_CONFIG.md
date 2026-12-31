@@ -8,10 +8,11 @@ provisioned interface addresses. The output is held in a Zeroizing<String>.
 The Windows storage crate can encrypt that output as a WireGuard-compatible
 DPAPI blob and write it beneath ProgramData with a protected DACL.
 
-This does not start WireGuard, provision client addresses, create a Windows
-service, or enforce firewall and route policy. The generated configuration
-has not yet been tested against a pinned official WireGuard for Windows
-release.
+The generator alone does not start WireGuard or provision client addresses.
+Separate Windows runtime and firewall crates now orchestrate tunnel-service
+installation and a persistent outbound block, but that code has not yet been
+run on Windows. The generated configuration has not been tested against a
+pinned official WireGuard for Windows release.
 
 ## Generated policy
 
@@ -36,9 +37,10 @@ https://github.com/WireGuard/wireguard-windows/blob/master/tunnel/firewall/block
 **Important limitation:** WireGuard's current implementation creates a
 dynamic WFP session. Those filters are removed when the tunnel service shuts
 down or its process exits. This does not provide an independent persistent
-kill switch across a service crash. FREEDOM still needs a separate crash-safe
-guard and real-machine fault-injection tests before claiming complete
-fail-closed protection.
+kill switch across a service crash. FREEDOM now includes a separate persistent outbound-block guard intended to
+cover this gap. Its persistence and interaction with WireGuard must pass
+real-machine fault-injection tests before complete fail-closed protection can
+be claimed.
 
 The generator writes only:
 - Interface private key.
