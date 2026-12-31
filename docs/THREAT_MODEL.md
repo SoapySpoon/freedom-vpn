@@ -104,7 +104,7 @@ browsing, malware, or account identification disappear.
 - No production trust-root distribution, delegated key rotation, or emergency
   signing-key revocation.
 - No persistent rollback-state storage.
-- No secure private-key generation or Windows-protected key storage.
+- No secure private-key generation or integrated Windows-protected key storage. A DPAPI compatibility primitive exists but is not connected to a service or protected configuration store.
 - No Windows named-pipe ACL or caller authentication implementation.
 - No live WireGuard integration, Windows Firewall enforcement, route/DNS
   manager, or verified IPv4/IPv6 leak protection.
