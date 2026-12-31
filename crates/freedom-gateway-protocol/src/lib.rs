@@ -35,6 +35,8 @@ pub struct GatewayCommandPayload {
     pub schema_version: u32,
     /// 32 lowercase hexadecimal characters generated uniquely by the control plane.
     pub command_id: String,
+    /// Monotonically increasing for each gateway agent.
+    pub sequence: u64,
     pub gateway_id: String,
     pub issued_at: u64,
     pub expires_at: u64,
@@ -64,6 +66,8 @@ pub enum GatewayCommandError {
     SignatureVerificationFailed,
     UnsupportedSchemaVersion(u32),
     InvalidCommandId,
+    InvalidSequence,
+    SequenceRollback { received: u64, minimum: u64 },
     InvalidGatewayId,
     WrongGateway,
     InvalidTimeWindow,
@@ -80,6 +84,7 @@ impl VerifiedGatewayCommand {
         envelope_json: &str,
         trusted_command_key: &[u8; 32],
         now_unix_secs: u64,
+        minimum_sequence: u64,
         expected_gateway_id: &str,
     ) -> Result<Self, GatewayCommandError> {
         if envelope_json.len() > MAX_COMMAND_ENVELOPE_BYTES {
@@ -116,7 +121,7 @@ impl VerifiedGatewayCommand {
 
         let payload: GatewayCommandPayload =
             serde_json::from_slice(&payload_bytes).map_err(|_| GatewayCommandError::InvalidEnvelope)?;
-        validate_payload(&payload, now_unix_secs, expected_gateway_id)?;
+        validate_payload(&payload, now_unix_secs, minimum_sequence, expected_gateway_id)?;
         Ok(Self { payload })
     }
 
@@ -126,6 +131,10 @@ impl VerifiedGatewayCommand {
 
     pub fn gateway_id(&self) -> &str {
         &self.payload.gateway_id
+    }
+
+    pub fn sequence(&self) -> u64 {
+        self.payload.sequence
     }
 
     pub fn action(&self) -> &PeerAction {
@@ -142,7 +151,7 @@ pub fn sign_command(
     signing_key: &SigningKey,
     now_unix_secs: u64,
 ) -> Result<String, GatewayCommandError> {
-    validate_payload(payload, now_unix_secs, &payload.gateway_id)?;
+    validate_payload(payload, now_unix_secs, 1, &payload.gateway_id)?;
     let payload_bytes =
         serde_json::to_vec(payload).map_err(|_| GatewayCommandError::InvalidEnvelope)?;
     if payload_bytes.is_empty() || payload_bytes.len() > MAX_COMMAND_PAYLOAD_BYTES {
@@ -167,15 +176,25 @@ pub fn sign_command(
 fn validate_payload(
     payload: &GatewayCommandPayload,
     now_unix_secs: u64,
+    minimum_sequence: u64,
     expected_gateway_id: &str,
 ) -> Result<(), GatewayCommandError> {
     if payload.schema_version != GATEWAY_COMMAND_SCHEMA_VERSION {
         return Err(GatewayCommandError::UnsupportedSchemaVersion(payload.schema_version));
     }
     if payload.command_id.len() != 32
-        || !payload.command_id.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        || !payload.command_id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err(GatewayCommandError::InvalidCommandId);
+    }
+    if payload.sequence == 0 {
+        return Err(GatewayCommandError::InvalidSequence);
+    }
+    if payload.sequence < minimum_sequence {
+        return Err(GatewayCommandError::SequenceRollback {
+            received: payload.sequence,
+            minimum: minimum_sequence,
+        });
     }
     if !valid_identifier(&payload.gateway_id) {
         return Err(GatewayCommandError::InvalidGatewayId);
@@ -277,6 +296,7 @@ mod tests {
         GatewayCommandPayload {
             schema_version: GATEWAY_COMMAND_SCHEMA_VERSION,
             command_id: "0123456789abcdef0123456789abcdef".into(),
+            sequence: 1,
             gateway_id: "gateway-east".into(),
             issued_at: 1000,
             expires_at: 1500,
@@ -296,6 +316,7 @@ mod tests {
             &envelope,
             key.verifying_key().as_bytes(),
             1200,
+            1,
             "gateway-east",
         ).unwrap();
         assert_eq!(verified.command_id(), "0123456789abcdef0123456789abcdef");
@@ -311,6 +332,7 @@ mod tests {
                 &envelope,
                 key.verifying_key().as_bytes(),
                 1200,
+                1,
                 "gateway-west",
             ),
             Err(GatewayCommandError::WrongGateway)
@@ -326,6 +348,7 @@ mod tests {
                 &envelope,
                 key.verifying_key().as_bytes(),
                 1500,
+                1,
                 "gateway-east",
             ),
             Err(GatewayCommandError::Expired)
