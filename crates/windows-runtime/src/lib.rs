@@ -342,6 +342,18 @@ impl TunnelManager {
         Err(RuntimeError::HandshakeTimeout)
     }
 
+    /// Restart or repair the tunnel using the private key recovered from
+    /// the Local System DPAPI-protected WireGuard configuration.
+    pub fn start_with_stored_key(
+        &self,
+        directory: &VerifiedDirectory,
+        lease: &VerifiedClientLease,
+        mtu: u16,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        let private_key = self.store.read_wireguard_private_key(DEFAULT_TUNNEL_NAME)?;
+        self.start(directory, lease, &private_key, mtu)
+    }
+
     /// Resume management of an already installed tunnel after a FREEDOM
     /// service restart or machine reboot. The WireGuard tunnel service keeps
     /// the private key; this path needs only the trusted gateway directory.
@@ -463,6 +475,15 @@ impl TunnelManager {
         _directory: &VerifiedDirectory,
         _lease: &VerifiedClientLease,
         _private_key: &PrivateKey,
+        _mtu: u16,
+    ) -> Result<TunnelHandle, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn start_with_stored_key(
+        &self,
+        _directory: &VerifiedDirectory,
+        _lease: &VerifiedClientLease,
         _mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
