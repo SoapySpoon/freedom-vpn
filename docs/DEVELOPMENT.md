@@ -44,6 +44,7 @@ be described as production-ready solely because unit tests pass.
 
 - [x] Evaluate the official WireGuard for Windows tunnel-service integration path.
 - [x] Add a narrow CurrentUser DPAPI wrapper using the tunnel-name description expected by WireGuard.
+- [x] Add ACL-restricted ProgramData storage for encrypted tunnel configuration blobs.
 - [ ] Verify DPAPI blob interoperability against a pinned official WireGuard Windows release.
 - [ ] Select and pin a maintained WireGuard Windows implementation after licensing and update review.
 - [ ] Generate and store client private keys locally using Windows-protected storage.
