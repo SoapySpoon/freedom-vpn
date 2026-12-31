@@ -11,6 +11,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if ($currentSid -ne 'S-1-5-18') { throw 'FREEDOM firewall operations must run as Local System.' }
 $RuleNames = @('FREEDOM-Tunnel-Allow', 'FREEDOM-WireGuard-Endpoint', 'FREEDOM-DHCPv4', 'FREEDOM-DHCPv6', 'FREEDOM-NDP')
 
 function Get-ActiveProfiles {
