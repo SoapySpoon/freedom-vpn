@@ -307,6 +307,44 @@ mod tests {
     }
 
     #[test]
+    fn request_session_rejects_replayed_or_out_of_order_ids() {
+        let mut service = orchestrator();
+        let mut session = RequestSession::new();
+        session
+            .dispatch(&mut service, &request(10, ClientCommand::GetStatus))
+            .unwrap();
+
+        assert!(matches!(
+            session.dispatch(&mut service, &request(10, ClientCommand::GetStatus)),
+            Err(DispatchError::ReplayedRequestId {
+                previous: 10,
+                received: 10
+            })
+        ));
+        assert!(matches!(
+            session.dispatch(&mut service, &request(9, ClientCommand::GetStatus)),
+            Err(DispatchError::ReplayedRequestId {
+                previous: 10,
+                received: 9
+            })
+        ));
+    }
+
+    #[test]
+    fn request_id_sequences_are_scoped_to_each_session() {
+        let mut service = orchestrator();
+        let mut first = RequestSession::new();
+        let mut second = RequestSession::new();
+
+        first
+            .dispatch(&mut service, &request(1, ClientCommand::GetStatus))
+            .unwrap();
+        second
+            .dispatch(&mut service, &request(1, ClientCommand::GetStatus))
+            .unwrap();
+    }
+
+    #[test]
     fn connect_dispatches_only_a_known_gateway() {
         let mut service = orchestrator();
         let outcome = service
