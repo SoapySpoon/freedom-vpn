@@ -36,6 +36,7 @@ Implemented:
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
 - Ed25519-signed gateway-directory verification, protected sequence persistence, and offline signing/public-key derivation tools.
+- Signed client provisioning leases bound to a locally held public key and gateway-assigned IPv4/IPv6 addresses.
 - Ansible template for self-hosted WireGuard gateway, nftables, Unbound, and peer synchronization (not deployed or tested).
 - Windows Local System service host and bounded local named-pipe IPC transport; connection requests are deliberately rejected until provisioning is configured.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
