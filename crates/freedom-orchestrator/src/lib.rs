@@ -212,7 +212,8 @@ impl ServiceOrchestrator {
     }
 
     /// Called only after real firewall, route, DNS, IPv6, endpoint, and tunnel
-    /// checks have been performed by the privileged service.
+    /// checks have been performed by the privileged service. If checks fail,
+    /// execute the returned block-and-teardown plan before calling finish_failure.
     pub fn complete_verification(
         &mut self,
         checks: &ProtectionChecks,
