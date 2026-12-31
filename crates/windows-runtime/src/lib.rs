@@ -19,7 +19,6 @@ use freedom_windows_wireguard::{
     HandshakeEvidence, WireGuardCli, WireGuardError, DEFAULT_MAX_HANDSHAKE_AGE_SECS,
 };
 use std::fmt;
-use std::path::PathBuf;
 
 pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
 pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
@@ -42,6 +41,7 @@ impl fmt::Display for RuntimeError {
         match self {
             Self::UnsupportedPlatform => formatter.write_str("Windows tunnel runtime is only available on Windows"),
             Self::InvalidConfiguration(error) => write!(formatter, "invalid client configuration: {error:?}"),
+            Self::GatewayNotFound => formatter.write_str("selected gateway is not in the validated directory"),
             Self::InvalidWireGuardConfiguration(error) => write!(formatter, "invalid WireGuard configuration: {error:?}"),
             Self::Storage(error) => write!(formatter, "protected configuration storage failed: {error}"),
             Self::WireGuard(error) => write!(formatter, "WireGuard operation failed: {error}"),
