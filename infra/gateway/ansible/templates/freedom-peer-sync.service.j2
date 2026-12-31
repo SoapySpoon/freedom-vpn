@@ -1,0 +1,27 @@
+[Unit]
+Description=Apply the FREEDOM WireGuard public-key peer registry
+Requires=wg-quick@{{ wg_interface }}.service
+After=wg-quick@{{ wg_interface }}.service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/freedom-peerctl --registry /etc/freedom-gateway/peers.json --interface {{ wg_interface }} --ipv4-network {{ wg_client_ipv4_subnet }} --ipv6-network {{ wg_client_ipv6_prefix }} --server-ipv4 {{ wg_server_ipv4_cidr.split('/')[0] }} --server-ipv6 {{ wg_server_ipv6_cidr.split('/')[0] }} sync
+User=root
+Group=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_NETLINK AF_INET AF_INET6 AF_UNIX
+ReadOnlyPaths=/etc/freedom-gateway/peers.json
+ReadOnlyPaths=/usr/local/sbin/freedom-peerctl
+
+[Install]
+WantedBy=multi-user.target
