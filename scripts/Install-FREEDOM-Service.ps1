@@ -19,8 +19,8 @@ if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
 New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
 Copy-Item -LiteralPath $SourceBinary -Destination $installedBinary -Force
 
-$binaryArgument = 'binPath= "' + $installedBinary + '"'
-& $sc create $serviceName $binaryArgument 'start= auto' 'obj= LocalSystem' 'DisplayName= FREEDOM VPN Service'
+$quotedBinary = '"' + $installedBinary + '"'
+& $sc create $serviceName 'binPath=' $quotedBinary 'start=' 'auto' 'obj=' 'LocalSystem' 'DisplayName=' '"FREEDOM VPN Service"'
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -LiteralPath $installedBinary -Force -ErrorAction SilentlyContinue
     throw "Service creation failed with exit code $LASTEXITCODE."
@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Could not set the service description.'
 }
 
-& $sc failure $serviceName 'reset= 86400' 'actions= restart/5000/restart/15000/restart/30000'
+& $sc failure $serviceName 'reset=' '86400' 'actions=' 'restart/5000/restart/15000/restart/30000'
 if ($LASTEXITCODE -ne 0) {
     & $sc delete $serviceName | Out-Null
     throw 'Could not configure service recovery actions.'
@@ -46,9 +46,7 @@ if ($LASTEXITCODE -ne 0) {
 try {
     Start-Service -Name $serviceName
     $service = Get-Service -Name $serviceName
-    if ($service.Status -ne 'Running') {
-        throw 'Service did not reach the Running state.'
-    }
+    $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
 }
 catch {
     & $sc stop $serviceName | Out-Null
