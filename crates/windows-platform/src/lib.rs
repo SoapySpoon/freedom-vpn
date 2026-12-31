@@ -99,7 +99,11 @@ impl ServiceLifecycle {
         }
 
         let plan = verification_plan(checks);
-        self.state = plan.resulting_state;
+        self.state = if checks.all_pass() {
+            ServiceState::RunningProtected
+        } else {
+            ServiceState::Blocking
+        };
         Ok(plan)
     }
 
@@ -223,7 +227,10 @@ pub fn verification_plan(checks: &ProtectionChecks) -> ServicePlan {
         }
     } else {
         ServicePlan {
-            actions: vec![ServiceAction::KeepTrafficBlocked],
+            actions: vec![
+                ServiceAction::KeepTrafficBlocked,
+                ServiceAction::TearDownTunnel,
+            ],
             resulting_state: ServiceState::FailedClosed,
         }
     }
@@ -332,6 +339,8 @@ mod tests {
         let plan = lifecycle.complete_verification(&checks).unwrap();
 
         assert_eq!(plan.resulting_state, ServiceState::FailedClosed);
+        assert_eq!(lifecycle.state(), ServiceState::Blocking);
+        lifecycle.finish_failure().unwrap();
         assert_eq!(lifecycle.state(), ServiceState::FailedClosed);
     }
 
