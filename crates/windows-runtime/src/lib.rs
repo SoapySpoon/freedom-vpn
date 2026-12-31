@@ -151,6 +151,10 @@ impl TunnelManager {
 
         let config = generate(client, gateway_id, private_key, interface_addresses, mtu)
             .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
+        let client_public_key = self
+            .cli
+            .public_key_for_private(private_key)?
+            .to_base64();
         self.firewall
             .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
 
@@ -165,6 +169,7 @@ impl TunnelManager {
                 if let Ok(handshake) = self.cli.verify_full_tunnel(
                     DEFAULT_TUNNEL_NAME,
                     &gateway.public_key,
+                    &client_public_key,
                     unix_time_now()?,
                     DEFAULT_MAX_HANDSHAKE_AGE_SECS,
                 ) {
@@ -230,6 +235,7 @@ impl TunnelManager {
             match self.cli.verify_full_tunnel(
                 DEFAULT_TUNNEL_NAME,
                 &gateway.public_key,
+                &client_public_key,
                 now,
                 DEFAULT_MAX_HANDSHAKE_AGE_SECS,
             ) {
