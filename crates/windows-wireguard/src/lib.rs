@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn accepts_exact_full_tunnel_routes_for_one_peer() {
-        let output = format!("{PEER_A}\\t0.0.0.0/0, ::/0\\n");
+        let output = format!("{PEER_A}\t0.0.0.0/0, ::/0\n");
         assert_eq!(
             verify_full_tunnel_allowed_ips(&output, PEER_A).unwrap(),
             vec!["0.0.0.0/0", "::/0"]
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn rejects_missing_ipv6_default_route() {
-        let output = format!("{PEER_A}\\t0.0.0.0/0\\n");
+        let output = format!("{PEER_A}\t0.0.0.0/0\n");
         assert_eq!(
             verify_full_tunnel_allowed_ips(&output, PEER_A),
             Err(WireGuardError::InvalidAllowedIps)
@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn rejects_multiple_peers_for_native_kill_switch_assumption() {
-        let output = format!("{PEER_A}\\t0.0.0.0/0, ::/0\\n{PEER_B}\\t10.0.0.0/8\\n");
+        let output = format!("{PEER_A}\t0.0.0.0/0, ::/0\n{PEER_B}\t10.0.0.0/8\n");
         assert_eq!(
             verify_full_tunnel_allowed_ips(&output, PEER_A),
             Err(WireGuardError::InvalidAllowedIps)
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn rejects_allowed_ips_for_wrong_peer() {
-        let output = format!("{PEER_B}\\t0.0.0.0/0, ::/0\\n");
+        let output = format!("{PEER_B}\t0.0.0.0/0, ::/0\n");
         assert_eq!(
             verify_full_tunnel_allowed_ips(&output, PEER_A),
             Err(WireGuardError::PeerNotConfigured)
