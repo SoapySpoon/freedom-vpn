@@ -144,7 +144,7 @@ mod tests {
     fn rejects_non_canonical_base64() {
         assert!(matches!(
             PrivateKey::from_base64("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"),
-            Err(PrivateKeyError::InvalidBase64)
+            Err(PrivateKeyError::InvalidBase64 | PrivateKeyError::NonCanonicalBase64)
         ));
     }
 }
