@@ -16,6 +16,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Initialize SHA-256 Git repository
+        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
@@ -33,6 +35,8 @@ jobs:
   dependency-policy:
     runs-on: ubuntu-latest
     steps:
+      - name: Initialize SHA-256 Git repository
+        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
