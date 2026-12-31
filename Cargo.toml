@@ -6,6 +6,7 @@ members = [
     "crates/freedom-directory",
     "crates/freedom-protocol",
     "crates/freedom-secrets",
+    "crates/freedom-wireguard-config",
     "crates/freedom-orchestrator",
     "crates/windows-dpapi",
     "crates/windows-storage",
