@@ -11,7 +11,9 @@
 //! interface allow-rule only after that interface exists, and restore the
 //! saved policy only after the tunnel service has stopped.
 
-use freedom_windows_storage::{ProtectedConfigStore, StoreError};
+use freedom_windows_storage::StoreError;
+#[cfg(windows)]
+use freedom_windows_storage::ProtectedConfigStore;
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::Path;
