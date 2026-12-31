@@ -15,7 +15,7 @@
 
 use freedom_directory::{DirectoryError, VerifiedDirectory};
 use freedom_secrets::{KeyPair, PrivateKey};
-use freedom_wireguard_config::{generate, WireGuardConfigError, DEFAULT_MTU};
+use freedom_wireguard_config::{generate, WireGuardConfigError};
 use freedom_windows_storage::StoreError;
 #[cfg(windows)]
 use freedom_windows_storage::ProtectedConfigStore;
@@ -48,7 +48,7 @@ impl fmt::Display for RuntimeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedPlatform => formatter.write_str("Windows tunnel runtime is only available on Windows"),
-            Self::InvalidConfiguration(error) => write!(formatter, "invalid client configuration: {error:?}"),
+            Self::Directory(error) => write!(formatter, "gateway directory verification failed: {error:?}"),
             Self::GatewayNotFound => formatter.write_str("selected gateway is not in the validated directory"),
             Self::InvalidWireGuardConfiguration(error) => write!(formatter, "invalid WireGuard configuration: {error:?}"),
             Self::Storage(error) => write!(formatter, "protected configuration storage failed: {error}"),
@@ -127,6 +127,28 @@ impl TunnelManager {
             store,
             firewall,
         })
+    }
+
+    /// Verify a signed gateway directory against the caller-supplied pinned
+    /// trust root and persist its sequence before returning it for use.
+    pub fn verify_directory(
+        &self,
+        envelope_json: &str,
+        trusted_root_public_key: &[u8; 32],
+    ) -> Result<VerifiedDirectory, RuntimeError> {
+        let minimum_sequence = self
+            .store
+            .load_directory_sequence()?
+            .checked_add(1)
+            .ok_or(RuntimeError::Directory(DirectoryError::SequenceExhausted))?;
+        let verified = VerifiedDirectory::verify(
+            envelope_json,
+            trusted_root_public_key,
+            unix_time_now()?,
+            minimum_sequence,
+        )?;
+        self.store.save_directory_sequence(verified.sequence())?;
+        Ok(verified)
     }
 
     /// Generate a client keypair using the installed official wg.exe tool.
@@ -368,6 +390,14 @@ pub struct TunnelManager;
 #[cfg(not(windows))]
 impl TunnelManager {
     pub fn new() -> Result<Self, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn verify_directory(
+        &self,
+        _envelope_json: &str,
+        _trusted_root_public_key: &[u8; 32],
+    ) -> Result<VerifiedDirectory, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
 
