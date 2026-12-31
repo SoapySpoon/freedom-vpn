@@ -438,6 +438,29 @@ mod tests {
     }
 
     #[test]
+    fn every_runtime_verification_is_ordered_after_tunnel_startup() {
+        let plan = startup_plan();
+        let tunnel = plan.actions.iter()
+            .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
+            .unwrap();
+
+        for required in [
+            ServiceAction::VerifyTunnelHealth,
+            ServiceAction::VerifyGatewayIdentity,
+            ServiceAction::VerifyFirewallPolicy,
+            ServiceAction::VerifyRoutes,
+            ServiceAction::VerifyDns,
+            ServiceAction::VerifyIpv6Policy,
+            ServiceAction::VerifyEndpointReachability,
+        ] {
+            let position = plan.actions.iter()
+                .position(|action| *action == required)
+                .unwrap();
+            assert!(tunnel < position, "{required:?} must follow tunnel startup");
+        }
+    }
+
+    #[test]
     fn all_checks_are_required_for_protected_state() {
         let plan = verification_plan(&passing_checks());
         assert_eq!(plan.actions, vec![ServiceAction::EnterProtectedState]);
