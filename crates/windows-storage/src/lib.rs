@@ -253,8 +253,10 @@ mod imp {
             }
 
             let path = self.directory.join("directory-sequence.txt");
-            if path.exists() {
-                reject_reparse_point(&path)?;
+            match fs::symlink_metadata(&path) {
+                Ok(_) => reject_reparse_point(&path)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(StoreError::Io(error.to_string())),
             }
             let contents = format!("FREEDOM-DIRECTORY-SEQUENCE-V1\n{sequence}\n");
             let mut file = OpenOptions::new()
