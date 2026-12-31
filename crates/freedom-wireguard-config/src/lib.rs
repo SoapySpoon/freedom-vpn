@@ -173,7 +173,7 @@ fn validate_interface_addresses(
 
 fn validate_dns_server(server: &str) -> Option<IpAddr> {
     let address: IpAddr = server.parse().ok()?;
-    if address.is_unspecified() || address.is_multicast() {
+    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
         return None;
     }
     Some(address)
@@ -269,6 +269,23 @@ mod tests {
             generate(&config(), "gateway-east", &private_key(), &duplicate, DEFAULT_MTU),
             Err(WireGuardConfigError::DuplicateInterfaceAddress(_))
         ));
+    }
+
+    #[test]
+    fn rejects_loopback_dns_resolver() {
+        let input = VALID_CONFIG.replace("1.1.1.1", "127.0.0.1");
+        let client = ClientConfig::parse(&input).unwrap();
+        assert_eq!(
+            generate(
+                &client,
+                "gateway-east",
+                &private_key(),
+                &addresses(),
+                DEFAULT_MTU
+            )
+            .unwrap_err(),
+            WireGuardConfigError::InvalidDnsServer("127.0.0.1".into())
+        );
     }
 
     #[test]
