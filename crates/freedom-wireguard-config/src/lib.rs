@@ -307,15 +307,17 @@ mod tests {
     }
 
     #[test]
-    fn private_key_is_not_in_error_debug_output() {
-        let result = generate(
+    fn generated_config_debug_output_is_redacted() {
+        let generated = generate(
             &config(),
-            "unknown",
+            "gateway-east",
             &private_key(),
             &addresses(),
             DEFAULT_MTU,
-        );
-        let debug = format!("{result:?}");
+        )
+        .unwrap();
+        let debug = format!("{generated:?}");
+        assert_eq!(debug, "WireGuardConfig([REDACTED])");
         assert!(!debug.contains("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="));
     }
 }
