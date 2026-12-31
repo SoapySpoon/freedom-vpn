@@ -31,8 +31,9 @@ The desktop application must not receive unrestricted administrative access.
 The policy model represents this ordering and requires an explicit successful
 gateway-identity check. Its lifecycle state machine requires the sequence
 Stopped → Starting → Verifying → RunningProtected. It rejects attempts to
-complete verification from any other state. Failed verification transitions
-to FailedClosed; runtime failure enters Blocking before failure completion.
+complete verification from any other state. Failed verification returns a block-and-teardown plan and remains in Blocking
+until the service worker confirms those operations; runtime failure follows
+the same pattern before it can enter FailedClosed.
 
 These are in-memory policy decisions only. They do not execute operating-system
 operations or authenticate a real WireGuard peer.
