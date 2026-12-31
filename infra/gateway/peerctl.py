@@ -188,6 +188,21 @@ def require_root() -> None:
         raise PeerCtlError("peer changes must be run as root")
 
 
+def current_peers(args: argparse.Namespace) -> set[str]:
+    try:
+        result = subprocess.run(
+            [args.wg_binary, "show", args.interface, "peers"],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise PeerCtlError("unable to inspect the active WireGuard peer set") from error
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
 def command_add(args: argparse.Namespace, registry: dict[str, Any]) -> None:
     key = parse_public_key(args.public_key)
     ipv4, ipv6 = parse_client_addresses(args)
@@ -195,6 +210,8 @@ def command_add(args: argparse.Namespace, registry: dict[str, Any]) -> None:
         raise PeerCtlError("peer public key already exists")
     if any(peer["ipv4"] == ipv4 or peer["ipv6"] == ipv6 for peer in registry["peers"]):
         raise PeerCtlError("one or more client addresses are already assigned")
+    if len(registry["peers"]) >= MAX_PEERS:
+        raise PeerCtlError("peer registry has reached its maximum peer count")
 
     peer = {"public_key": key, "ipv4": ipv4, "ipv6": ipv6, "status": "active"}
     if args.dry_run:
@@ -217,7 +234,8 @@ def command_remove(args: argparse.Namespace, registry: dict[str, Any]) -> None:
 
     peer["status"] = "revoked"
     save_registry(args.registry, registry)
-    run_wg(args, "set", args.interface, "peer", key, "remove")
+    if key in current_peers(args):
+        run_wg(args, "set", args.interface, "peer", key, "remove")
     registry["peers"] = [item for item in registry["peers"] if item["public_key"] != key]
     save_registry(args.registry, registry)
 
@@ -232,6 +250,7 @@ def command_sync(args: argparse.Namespace, registry: dict[str, Any]) -> None:
         return
 
     revoked: list[str] = []
+    active_keys = current_peers(args)
     for peer in registry["peers"]:
         if peer["status"] == "active":
             run_wg(
@@ -244,7 +263,8 @@ def command_sync(args: argparse.Namespace, registry: dict[str, Any]) -> None:
                 f"{peer['ipv4']},{peer['ipv6']}",
             )
         else:
-            run_wg(args, "set", args.interface, "peer", peer["public_key"], "remove")
+            if peer["public_key"] in active_keys:
+                run_wg(args, "set", args.interface, "peer", peer["public_key"], "remove")
             revoked.append(peer["public_key"])
 
     if revoked:
