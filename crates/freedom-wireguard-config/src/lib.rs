@@ -132,11 +132,6 @@ fn validate_interface_addresses(
     let mut has_ipv6 = false;
 
     for address in addresses {
-        if !seen.insert(address.as_str()) {
-            return Err(WireGuardConfigError::DuplicateInterfaceAddress(
-                address.clone(),
-            ));
-        }
         let (ip_text, prefix_text) = address
             .split_once('/')
             .ok_or_else(|| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
@@ -147,9 +142,15 @@ fn validate_interface_addresses(
             .parse()
             .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
 
+        if !seen.insert(ip) {
+            return Err(WireGuardConfigError::DuplicateInterfaceAddress(
+                address.clone(),
+            ));
+        }
+
         match ip {
             IpAddr::V4(value) => {
-                if prefix > 32 || value.is_unspecified() || value.is_multicast() {
+                if prefix == 0 || prefix > 32 || value.is_unspecified() || value.is_multicast() || value.is_loopback() {
                     return Err(WireGuardConfigError::InvalidInterfaceAddress(
                         address.clone(),
                     ));
@@ -157,7 +158,7 @@ fn validate_interface_addresses(
                 has_ipv4 = true;
             }
             IpAddr::V6(value) => {
-                if prefix > 128 || value.is_unspecified() || value.is_multicast() {
+                if prefix == 0 || prefix > 128 || value.is_unspecified() || value.is_multicast() || value.is_loopback() {
                     return Err(WireGuardConfigError::InvalidInterfaceAddress(
                         address.clone(),
                     ));
