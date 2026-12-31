@@ -86,7 +86,7 @@ impl PrivateKey {
     /// Create a temporary Base64 representation that is zeroized on drop.
     /// The callback must not retain or log the supplied string.
     pub fn with_base64<T>(&self, operation: impl FnOnce(&str) -> T) -> T {
-        let encoded = Zeroizing::new(STANDARD.encode(self.bytes));
+        let encoded = Zeroizing::new(STANDARD.encode(&self.bytes));
         operation(&encoded)
     }
 }
@@ -194,11 +194,11 @@ mod tests {
     #[test]
     fn keypair_debug_redacts_private_key() {
         let private = PrivateKey::from_base64(VALID_KEY).unwrap();
-        let public = PublicKey::from_base64(VALID_KEY).unwrap();
+        let public = PublicKey::from_base64("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=").unwrap();
         let pair = KeyPair::new(private, public);
         let debug = format!("{pair:?}");
         assert!(debug.contains("[REDACTED]"));
-        assert!(!debug.contains("PrivateKey {"));
+        assert!(!debug.contains(VALID_KEY));
     }
 
     #[test]
