@@ -64,12 +64,24 @@ mod windows_service_host {
             process_id: None,
         })?;
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
-            .map_err(|_| windows_service::Error::Winapi(
-                windows_service::Error::WinapiError::from_raw_os_error(8),
-            ))?;
+        {
+            Ok(runtime) => runtime,
+            Err(_) => {
+                status_handle.set_service_status(ServiceStatus {
+                    service_type: ServiceType::OWN_PROCESS,
+                    current_state: ServiceState::Stopped,
+                    controls_accepted: ServiceControlAccept::empty(),
+                    exit_code: ServiceExitCode::ServiceSpecific(2),
+                    checkpoint: 0,
+                    wait_hint: Duration::ZERO,
+                    process_id: None,
+                })?;
+                return Ok(());
+            }
+        };
 
         status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
