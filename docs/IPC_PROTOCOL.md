@@ -4,8 +4,10 @@
 
 The `freedom-protocol` crate defines versioned request and response message
 types and bounded length-prefixed JSON framing. The Windows named-pipe
-transport, caller authentication, ACL configuration, and service dispatcher
-are not implemented yet. This crate is not a security boundary by itself.
+transport, caller authentication, and ACL configuration are not implemented yet.
+A platform-independent orchestrator now validates requests against the loaded
+gateway configuration and returns constrained service commands, but does not
+execute operating-system operations. This crate is not a security boundary by itself.
 
 ## Wire framing
 
