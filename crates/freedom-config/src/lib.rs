@@ -9,7 +9,8 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::net::{IpAddr, SocketAddr};
+use ipnet::IpNet;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
@@ -59,6 +60,9 @@ pub enum ConfigError {
     DefaultGatewayMissing(String),
     InvalidDnsServer(String),
     TooManyDnsServers,
+    InvalidClientSubnet(String),
+    InvalidServerAddress(String),
+    OverlappingGatewaySubnet(String),
 }
 
 impl ClientConfig {
@@ -96,6 +100,8 @@ impl ClientConfig {
         }
 
         let mut ids = HashSet::with_capacity(self.gateways.len());
+        let mut ipv4_networks = Vec::with_capacity(self.gateways.len());
+        let mut ipv6_networks = Vec::with_capacity(self.gateways.len());
         for gateway in &self.gateways {
             if !valid_identifier(&gateway.id) {
                 return Err(ConfigError::InvalidIdentifier(gateway.id.clone()));
