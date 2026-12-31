@@ -193,6 +193,8 @@ mod agent {
             .map_err(|_| AgentError::InvalidConfiguration)?;
         if ipv4_network.to_string() != config.client_ipv4_network
             || ipv6_network.to_string() != config.client_ipv6_prefix
+            || !(16..=30).contains(&ipv4_network.prefix_len())
+            || !(48..=120).contains(&ipv6_network.prefix_len())
             || server_ipv4.to_string() != config.server_ipv4_address
             || server_ipv6.to_string() != config.server_ipv6_address
             || !ipv4_network.contains(&server_ipv4)
