@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 pub const DEFAULT_MTU: u16 = 1420;
 pub const MINIMUM_MTU: u16 = 1280;
 pub const MAXIMUM_MTU: u16 = 9000;
+pub const MAX_INTERFACE_ADDRESSES: usize = 8;
 const FULL_TUNNEL_ALLOWED_IPS: &str = "0.0.0.0/0, ::/0";
 const PERSISTENT_KEEPALIVE_SECS: u16 = 25;
 
@@ -29,6 +30,7 @@ pub enum WireGuardConfigError {
     NoDnsServers,
     InvalidInterfaceAddress(String),
     DuplicateInterfaceAddress(String),
+    TooManyInterfaceAddresses,
     MissingIpv4Address,
     MissingIpv6Address,
     InvalidDnsServer(String),
@@ -125,6 +127,9 @@ fn validate_interface_addresses(
 ) -> Result<(bool, bool), WireGuardConfigError> {
     if addresses.is_empty() {
         return Err(WireGuardConfigError::MissingIpv4Address);
+    }
+    if addresses.len() > MAX_INTERFACE_ADDRESSES {
+        return Err(WireGuardConfigError::TooManyInterfaceAddresses);
     }
 
     let mut seen = HashSet::with_capacity(addresses.len());
@@ -246,6 +251,18 @@ mod tests {
             generate(&config(), "gateway-east", &private_key(), &only_ipv6, DEFAULT_MTU)
                 .unwrap_err(),
             WireGuardConfigError::MissingIpv4Address
+        );
+    }
+
+    #[test]
+    fn rejects_too_many_interface_addresses() {
+        let too_many = (0..=MAX_INTERFACE_ADDRESSES)
+            .map(|index| format!("10.8.0.{}/32", index + 1))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            generate(&config(), "gateway-east", &private_key(), &too_many, DEFAULT_MTU)
+                .unwrap_err(),
+            WireGuardConfigError::TooManyInterfaceAddresses
         );
     }
 
