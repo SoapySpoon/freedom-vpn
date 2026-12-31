@@ -28,8 +28,12 @@ The desktop application must not receive unrestricted administrative access.
 8. Confirm endpoint reachability and tunnel health.
 9. Enter the protected state only after every required check passes.
 
-The policy model represents this ordering and requires an explicit successful
-gateway-identity check. Its lifecycle state machine requires the sequence
+The official WireGuard for Windows tunnel service can install its native WFP
+kill switch for a single-peer full-tunnel configuration. FREEDOM's generated
+configuration is shaped to meet that documented condition and the runtime
+checks the active peer's full-tunnel AllowedIPs and recent handshake. The
+policy model represents the intended ordering and requires an explicit
+successful gateway-identity check. Its lifecycle state machine requires the sequence
 Stopped → Starting → Verifying → RunningProtected. It rejects attempts to
 complete verification from any other state. Failed verification returns a block-and-teardown plan and remains in Blocking
 until the service worker confirms those operations; runtime failure follows
@@ -52,9 +56,11 @@ marked FailedClosed, and before a normal disconnect can finish. The real
 service must only complete these transitions after verifying that the
 corresponding firewall and tunnel operations succeeded.
 
-Recovery must be designed and tested before live firewall integration.
-A broken service must not leave the user permanently without a safe,
-documented recovery path.
+WireGuard's native WFP filters are held in a dynamic session and are removed
+when the tunnel service exits. A separate persistent FREEDOM guard is still
+required to cover service crashes and restart gaps. Recovery must be designed
+and tested before production use; a broken service must not leave the user
+permanently without a safe, documented recovery path.
 
 ## WireGuard integration
 
@@ -91,8 +97,8 @@ A reachable endpoint alone is not proof of authenticated gateway identity.
 
 This crate is an unprivileged policy model. It does not yet:
 
-- Install or configure Windows Firewall rules.
-- Create a Windows service.
+- Install a separate persistent FREEDOM firewall guard that survives tunnel-service crashes.
+- Create FREEDOM's own Windows service host and authenticated IPC transport.
 - Install or configure a WireGuard adapter.
 - Authenticate a live gateway or inspect a live tunnel.
 - Change routes or DNS settings.
