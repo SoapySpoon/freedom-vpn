@@ -6,7 +6,8 @@ Free, open-source, privacy-first VPN for everyone.
 
 ## Principles
 
-- Equal core security for every user; no paid security tiers or privileged backdoors.
+- No advertisements, subscriptions, or paid security tiers; equal core security for every user.
+- No sale of user data or privileged backdoors.
 - Minimize operational data and retention.
 - Use established, reviewed cryptographic protocols and maintained libraries.
 - Fail closed: never silently fall back to unprotected traffic.
@@ -56,4 +57,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/FUNDING.md](docs/FUNDING.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
