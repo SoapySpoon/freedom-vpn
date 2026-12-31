@@ -29,6 +29,9 @@ impl PrivateKey {
     /// Parse a canonical standard-Base64 WireGuard private key.
     /// The caller must avoid retaining the source string longer than needed.
     pub fn from_base64(encoded: &str) -> Result<Self, PrivateKeyError> {
+        if encoded.len() > 44 {
+            return Err(PrivateKeyError::InvalidLength);
+        }
         let mut decoded = STANDARD
             .decode(encoded)
             .map_err(|_| PrivateKeyError::InvalidBase64)?;
@@ -115,6 +118,15 @@ mod tests {
     fn rejects_wrong_key_length() {
         assert!(matches!(
             PrivateKey::from_base64("AQ=="),
+            Err(PrivateKeyError::InvalidLength)
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_key_text_before_decoding() {
+        let oversized = "A".repeat(45);
+        assert!(matches!(
+            PrivateKey::from_base64(&oversized),
             Err(PrivateKeyError::InvalidLength)
         ));
     }
