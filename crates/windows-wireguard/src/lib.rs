@@ -8,7 +8,7 @@
 //! verify routes or DNS, or establish a complete kill switch.
 
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub const MAX_HANDSHAKE_OUTPUT_BYTES: usize = 16 * 1024;
 pub const DEFAULT_MAX_HANDSHAKE_AGE_SECS: u64 = 180;
@@ -123,7 +123,7 @@ impl WireGuardCli {
         use std::process::Command;
 
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
-        let tunnel_name = tunnel_name_from_config_path(encrypted_config_path)?;
+        tunnel_name_from_config_path(encrypted_config_path)?;
         let metadata = fs::symlink_metadata(encrypted_config_path)
             .map_err(|_| WireGuardError::ConfigMissing)?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
@@ -145,7 +145,6 @@ impl WireGuardCli {
             });
         }
 
-        let _ = tunnel_name;
         Ok(())
     }
 
@@ -307,6 +306,9 @@ fn validate_tunnel_name(name: &str) -> Result<(), WireGuardError> {
 
 fn tunnel_name_from_config_path(path: &Path) -> Result<String, WireGuardError> {
     if !path.is_absolute() {
+        return Err(WireGuardError::InvalidConfigPath);
+    }
+    if path.components().any(|component| matches!(component, Component::ParentDir)) {
         return Err(WireGuardError::InvalidConfigPath);
     }
     let file_name = path
