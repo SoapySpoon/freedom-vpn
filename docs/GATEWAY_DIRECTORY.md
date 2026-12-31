@@ -18,9 +18,10 @@ The envelope is a JSON object with exactly two fields:
 - payload: canonical standard Base64 encoding of the signed UTF-8 JSON payload.
 - signature: canonical standard Base64 encoding of a 64-byte Ed25519 signature.
 
-The signature covers the decoded payload bytes exactly. The verifier does not
-parse and reserialize the payload before checking the signature; whitespace
-and byte-level representation are therefore part of the signed content.
+The signature covers a fixed FREEDOM VPN gateway-directory domain separator
+followed by the decoded payload bytes exactly. The verifier does not parse
+and reserialize the payload before checking the signature; whitespace and
+byte-level representation are therefore part of the signed content.
 
 The payload contains schema_version, monotonically increasing sequence,
 issued_at, expires_at, and a list of gateway records. Unknown fields are
