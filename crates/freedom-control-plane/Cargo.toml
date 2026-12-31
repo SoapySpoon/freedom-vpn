@@ -20,6 +20,7 @@ freedom-gateway-protocol = { path = "../freedom-gateway-protocol" }
 freedom-provisioning = { path = "../freedom-provisioning" }
 hex.workspace = true
 ipnet.workspace = true
+nix.workspace = true
 rand.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
