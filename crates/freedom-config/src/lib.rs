@@ -2,7 +2,7 @@
 
 //! Strict parsing and validation for untrusted FREEDOM VPN configuration.
 //!
-//! Endpoints are IP-literal socket addresses in this first schema version.
+//! Endpoints and tunnel networks are IP literals in the current schema.
 //! This deliberately avoids implicit DNS lookups while loading configuration.
 
 use base64::engine::general_purpose::STANDARD;
@@ -239,10 +239,10 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_schema() {
-        let input = VALID.replace("\"schema_version\": 1", "\"schema_version\": 2");
+        let input = VALID.replace("\"schema_version\": 2", "\"schema_version\": 99");
         assert_eq!(
             ClientConfig::parse(&input),
-            Err(ConfigError::UnsupportedSchemaVersion(2))
+            Err(ConfigError::UnsupportedSchemaVersion(99))
         );
     }
 
@@ -250,7 +250,7 @@ mod tests {
     fn rejects_duplicate_gateway_ids() {
         let input = VALID.replace(
             "\"gateways\": [{",
-            "\"gateways\": [{\"id\": \"test-gateway\", \"name\": \"Duplicate\", \"endpoint\": \"198.51.100.11:51820\", \"public_key\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"}, {"
+            "\"gateways\": [{\"id\": \"test-gateway\", \"name\": \"Duplicate\", \"endpoint\": \"198.51.100.11:51820\", \"public_key\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\", \"client_ipv4_network\": \"10.9.0.0/24\", \"client_ipv6_prefix\": \"fd00:9::/64\", \"server_ipv4_address\": \"10.9.0.1\", \"server_ipv6_address\": \"fd00:9::1\"}, {"
         );
         assert_eq!(
             ClientConfig::parse(&input),
@@ -309,6 +309,42 @@ mod tests {
     fn rejects_invalid_or_zero_public_keys() {
         assert!(!validate_public_key("not-base64"));
         assert!(!validate_public_key("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
+    }
+
+    #[test]
+    fn rejects_dns_server_outside_selected_gateway() {
+        let input = VALID.replace(
+            "\"dns_servers\": [\"10.8.0.1\", \"fd00:8::1\"]",
+            "\"dns_servers\": [\"1.1.1.1\"]"
+        );
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::InvalidDnsServer("1.1.1.1".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_gateway_server_address_outside_its_subnet() {
+        let input = VALID.replace(
+            "\"server_ipv4_address\": \"10.8.0.1\"",
+            "\"server_ipv4_address\": \"10.9.0.1\""
+        );
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::InvalidServerAddress("test-gateway".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_overlapping_gateway_subnets() {
+        let second = VALID.replace(
+            "\"gateways\": [{",
+            "\"gateways\": [{\"id\": \"gateway-two\", \"name\": \"Gateway Two\", \"endpoint\": \"198.51.100.11:51820\", \"public_key\": \"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\", \"client_ipv4_network\": \"10.8.0.0/24\", \"client_ipv6_prefix\": \"fd00:8::/64\", \"server_ipv4_address\": \"10.8.0.2\", \"server_ipv6_address\": \"fd00:8::2\"}, {"
+        );
+        assert_eq!(
+            ClientConfig::parse(&second),
+            Err(ConfigError::OverlappingGatewaySubnet("test-gateway".into()))
+        );
     }
 
     #[test]
