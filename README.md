@@ -35,6 +35,7 @@ Implemented:
 - Platform-independent connection state and verification model.
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
+- Ed25519-signed gateway-directory verification and an offline signing/public-key derivation tool.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
@@ -66,4 +67,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/DIRECTORY_OPERATIONS.md](docs/DIRECTORY_OPERATIONS.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
