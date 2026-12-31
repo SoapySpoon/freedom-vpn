@@ -212,10 +212,12 @@ mod agent {
 
     impl GatewayAgent {
         fn load(config_path: &Path) -> Result<Self, AgentError> {
+            verify_root_directory(config_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
             let config_text = read_root_only_file(config_path, MAX_CONFIG_BYTES)?;
             let config: AgentConfig =
                 toml::from_str(&config_text).map_err(|_| AgentError::InvalidConfiguration)?;
             let (base_url, command_key) = validate_config(&config)?;
+            verify_root_directory(config.token_file.parent().ok_or(AgentError::InvalidConfiguration)?)?;
             let token = read_root_only_file(&config.token_file, MAX_TOKEN_BYTES)?;
             let token = token.trim().to_owned();
             if token.len() < 32
@@ -227,9 +229,11 @@ mod agent {
 
             verify_root_directory(config.peer_registry_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
             verify_root_directory(config.state_file.parent().ok_or(AgentError::InvalidConfiguration)?)?;
+            verify_root_directory_not_writable(config.peerctl_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
             verify_root_executable(&config.peerctl_path)?;
 
             let client = Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(15))
                 .user_agent("FREEDOM-Gateway-Agent/0.1")
                 .build()
@@ -407,6 +411,18 @@ mod agent {
         Ok(())
     }
 
+    fn verify_root_directory_not_writable(path: &Path) -> Result<(), AgentError> {
+        let metadata = fs::symlink_metadata(path).map_err(|_| AgentError::Io)?;
+        if metadata.file_type().is_symlink()
+            || !metadata.is_dir()
+            || metadata.uid() != 0
+            || metadata.mode() & 0o022 != 0
+        {
+            return Err(AgentError::InsecureFile);
+        }
+        Ok(())
+    }
+
     fn verify_root_executable(path: &Path) -> Result<(), AgentError> {
         let metadata = fs::symlink_metadata(path).map_err(|_| AgentError::Io)?;
         if metadata.file_type().is_symlink()
@@ -477,7 +493,10 @@ mod agent {
 
         let temporary = parent.join(format!(".agent-state-{command_id}.tmp"));
         match fs::symlink_metadata(&temporary) {
-            Ok(metadata) if metadata.file_type().is_symlink() || metadata.uid() != 0 => {
+            Ok(metadata)
+                if metadata.file_type().is_symlink()
+                    || metadata.uid() != 0
+                    || metadata.mode() & 0o077 != 0 => {
                 return Err(AgentError::InsecureFile)
             }
             Ok(_) => fs::remove_file(&temporary).map_err(|_| AgentError::Io)?,
