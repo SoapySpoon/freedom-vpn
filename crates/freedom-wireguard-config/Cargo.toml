@@ -10,6 +10,7 @@ description = "Validated full-tunnel WireGuard configuration generation for FREE
 base64.workspace = true
 freedom-config = { path = "../freedom-config" }
 freedom-secrets = { path = "../freedom-secrets" }
+ipnet.workspace = true
 zeroize.workspace = true
 
 [lints]
