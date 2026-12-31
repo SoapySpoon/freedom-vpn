@@ -24,7 +24,7 @@ Free, open-source, privacy-first VPN for everyone.
 - Full-tunnel WireGuard configuration generator with IPv4/IPv6 interface validation and zeroizing output buffers.
 - Narrow Windows DPAPI wrapper and ACL-restricted encrypted configuration storage primitives (WireGuard interoperability not yet verified).
 - Windows-first protection policy model with mandatory gateway identity verification.
-- WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
+- Official WireGuard tunnel-service integration code exists, but it has not yet been verified on Windows.
 - A narrowly scoped privileged service is intended to own route, firewall, DNS, and tunnel changes.
 - The desktop UI must not directly modify networking state.
 
@@ -38,8 +38,9 @@ Implemented:
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
 - Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores generated DPAPI-encrypted WireGuard configuration blobs only.
-- Windows runtime code that invokes the official WireGuard CLI, verifies the single-peer IPv4/IPv6 full-tunnel routes, and checks a recent handshake against the expected peer key (not yet run on Windows).
-- Generated configuration is designed to activate WireGuard for Windows' native WFP kill switch while the tunnel service is running; independent crash-safe firewall protection is still missing.
+- Windows runtime code that installs the official WireGuard tunnel service, verifies the single-peer IPv4/IPv6 full-tunnel routes, and checks a recent handshake against the expected peer key (not yet run on Windows).
+- Persistent Windows Firewall outbound-block implementation with profile snapshot/restore, tunnel-only allow rules, and an emergency recovery script (not yet run on Windows).
+- Generated configuration is designed to activate WireGuard for Windows' native WFP kill switch; a separate persistent outbound firewall guard is implemented in code but not yet tested.
 - Dependency update configuration and cargo-deny policy checks in CI.
 - Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
@@ -48,7 +49,8 @@ Not implemented:
 - Secure key generation or an integrated end-to-end private-key lifecycle using the storage primitives.
 - Verified live WireGuard tunnel operation or production gateway.
 - WireGuard-compatible DPAPI blob interoperability test against the official Windows client.
-- Windows named-pipe transport, service process, caller authorization, or network enforcement.
+- FREEDOM Windows service host, named-pipe transport, caller authorization, and verified end-to-end network enforcement.
+- Real-machine verification of the persistent firewall guard, route installation, DNS behavior, and IPv4/IPv6 leak prevention.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
 - Desktop application, installer, secure updater, or independent security audit.
 
