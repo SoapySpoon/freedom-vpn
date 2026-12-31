@@ -13,7 +13,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
 use serde::Deserialize;
 
-pub const DIRECTORY_SCHEMA_VERSION: u32 = 1;
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 2;
 const SIGNING_CONTEXT: &[u8] = b"FREEDOM VPN gateway directory v1\0";
 pub const MAX_ENVELOPE_BYTES: usize = 512 * 1024;
 pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
@@ -34,6 +34,7 @@ pub struct DirectoryPayload {
     pub sequence: u64,
     pub issued_at: u64,
     pub expires_at: u64,
+    pub dns_servers: Vec<String>,
     pub gateways: Vec<Gateway>,
 }
 
@@ -219,7 +220,7 @@ fn validate_payload(
         schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
         default_gateway,
         dns_mode: DnsMode::TunnelOnly,
-        dns_servers: Vec::new(),
+        dns_servers: payload.dns_servers.clone(),
         gateways: payload.gateways.clone(),
     };
     config
@@ -234,10 +235,11 @@ mod tests {
     use ed25519_dalek::{Signer, SigningKey};
 
     const PAYLOAD: &str = r#"{
-        "schema_version": 1,
+        "schema_version": 2,
         "sequence": 4,
         "issued_at": 1000,
         "expires_at": 2000,
+        "dns_servers": ["10.8.0.1", "fd00:8::1"],
         "gateways": [{
             "id": "gateway-test",
             "name": "Test gateway",
@@ -345,7 +347,7 @@ mod tests {
     #[test]
     fn rejects_empty_gateway_list() {
         let key = root_key();
-        let payload = r#"{"schema_version":1,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
+        let payload = r#"{"schema_version":2,"sequence":4,"issued_at":1000,"expires_at":2000,"dns_servers":["10.8.0.1"],"gateways":[]}"#;
         let envelope = signed_envelope(&payload, &key);
         assert_eq!(
             VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
