@@ -8,8 +8,7 @@ keys, redacts Debug output, does not implement Clone or serialization, and
 zeroizes its owned byte array when dropped.
 
 This is only one part of key security. It does not generate keys, protect
-memory from a compromised kernel or administrator, persist keys, or use
-Windows DPAPI / Credential Manager. The tunnel adapter and privileged service
+memory from a compromised kernel or administrator, persist keys, or integrate the Windows DPAPI compatibility wrapper with protected persistent storage. The tunnel adapter and privileged service
 must be designed so that key material is exposed to as few components and
 for as little time as possible.
 
