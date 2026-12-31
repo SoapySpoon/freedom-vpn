@@ -23,7 +23,7 @@ pub struct ClientFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "command", rename_all = "snake_case")]
+#[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClientCommand {
     Connect { gateway_id: String },
     Disconnect,
@@ -39,7 +39,7 @@ pub struct ServerFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "response", rename_all = "snake_case")]
+#[serde(tag = "response", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ServerResponse {
     Accepted,
     Status { state: ReportedState },
@@ -285,6 +285,28 @@ mod tests {
         bytes.extend_from_slice(payload);
         assert!(matches!(
             read_client_frame(&mut bytes.as_slice()),
+            Err(FrameError::InvalidJson(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_unknown_command_fields() {
+        let payload = br#"{"protocol_version":1,"request_id":1,"command":{"command":"connect","gateway_id":"gateway-1","extra":true}}"#;
+        let mut bytes = (payload.len() as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(payload);
+        assert!(matches!(
+            read_client_frame(&mut bytes.as_slice()),
+            Err(FrameError::InvalidJson(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_unknown_response_fields() {
+        let payload = br#"{"protocol_version":1,"request_id":1,"response":{"response":"accepted","extra":true}}"#;
+        let mut bytes = (payload.len() as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(payload);
+        assert!(matches!(
+            read_server_frame(&mut bytes.as_slice()),
             Err(FrameError::InvalidJson(_))
         ));
     }
