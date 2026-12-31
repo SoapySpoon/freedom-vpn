@@ -9,7 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Deserialize;
 use std::collections::HashSet;
-use ipnet::IpNet;
+use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub const CURRENT_SCHEMA_VERSION: u32 = 2;
@@ -89,11 +89,8 @@ impl ClientConfig {
     /// Validate semantic constraints after deserialization.
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.schema_version != CURRENT_SCHEMA_VERSION {
-            return Err(ConfigError::UnsupportedSchemaVersion(
-                self.schema_version,
-            ));
+            return Err(ConfigError::UnsupportedSchemaVersion(self.schema_version));
         }
-
         if self.gateways.is_empty() {
             return Err(ConfigError::NoGateways);
         }
@@ -108,8 +105,9 @@ impl ClientConfig {
         }
 
         let mut ids = HashSet::with_capacity(self.gateways.len());
-        let mut ipv4_networks = Vec::with_capacity(self.gateways.len());
-        let mut ipv6_networks = Vec::with_capacity(self.gateways.len());
+        let mut ipv4_networks: Vec<Ipv4Net> = Vec::with_capacity(self.gateways.len());
+        let mut ipv6_networks: Vec<Ipv6Net> = Vec::with_capacity(self.gateways.len());
+
         for gateway in &self.gateways {
             if !valid_identifier(&gateway.id) {
                 return Err(ConfigError::InvalidIdentifier(gateway.id.clone()));
@@ -126,16 +124,61 @@ impl ClientConfig {
             if !validate_public_key(&gateway.public_key) {
                 return Err(ConfigError::InvalidPublicKey(gateway.id.clone()));
             }
+
+            let ipv4_network = match gateway.client_ipv4_network.parse::<IpNet>() {
+                Ok(IpNet::V4(network)) if network.to_string() == gateway.client_ipv4_network => network,
+                _ => return Err(ConfigError::InvalidClientSubnet(gateway.id.clone())),
+            };
+            let ipv6_network = match gateway.client_ipv6_prefix.parse::<IpNet>() {
+                Ok(IpNet::V6(network)) if network.to_string() == gateway.client_ipv6_prefix => network,
+                _ => return Err(ConfigError::InvalidClientSubnet(gateway.id.clone())),
+            };
+            let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
+                .map_err(|_| ConfigError::InvalidServerAddress(gateway.id.clone()))?;
+            let server_ipv6: Ipv6Addr = gateway.server_ipv6_address.parse()
+                .map_err(|_| ConfigError::InvalidServerAddress(gateway.id.clone()))?;
+
+            if server_ipv4.to_string() != gateway.server_ipv4_address
+                || server_ipv6.to_string() != gateway.server_ipv6_address
+                || !ipv4_network.contains(&server_ipv4)
+                || server_ipv4 == ipv4_network.network()
+                || server_ipv4 == ipv4_network.broadcast()
+                || server_ipv4.is_unspecified()
+                || server_ipv4.is_multicast()
+                || server_ipv4.is_loopback()
+                || !ipv6_network.contains(&server_ipv6)
+                || server_ipv6 == ipv6_network.network()
+                || server_ipv6.is_unspecified()
+                || server_ipv6.is_multicast()
+                || server_ipv6.is_loopback()
+            {
+                return Err(ConfigError::InvalidServerAddress(gateway.id.clone()));
+            }
+
+            if ipv4_networks.iter().any(|network| {
+                network.contains(&ipv4_network.network())
+                    || ipv4_network.contains(&network.network())
+            }) || ipv6_networks.iter().any(|network| {
+                network.contains(&ipv6_network.network())
+                    || ipv6_network.contains(&network.network())
+            }) {
+                return Err(ConfigError::OverlappingGatewaySubnet(gateway.id.clone()));
+            }
+            ipv4_networks.push(ipv4_network);
+            ipv6_networks.push(ipv6_network);
         }
 
-        if !ids.contains(self.default_gateway.as_str()) {
-            return Err(ConfigError::DefaultGatewayMissing(
-                self.default_gateway.clone(),
-            ));
-        }
-
+        let default_gateway = self
+            .gateways
+            .iter()
+            .find(|gateway| gateway.id == self.default_gateway)
+            .ok_or_else(|| ConfigError::DefaultGatewayMissing(self.default_gateway.clone()))?;
+        let allowed_dns = [
+            default_gateway.server_ipv4_address.as_str(),
+            default_gateway.server_ipv6_address.as_str(),
+        ];
         for server in &self.dns_servers {
-            if validate_dns_server(server).is_none() {
+            if validate_dns_server(server).is_none() || !allowed_dns.contains(&server.as_str()) {
                 return Err(ConfigError::InvalidDnsServer(server.clone()));
             }
         }
@@ -160,7 +203,12 @@ fn valid_identifier(value: &str) -> bool {
 
 fn validate_endpoint(value: &str) -> Option<SocketAddr> {
     let address: SocketAddr = value.parse().ok()?;
-    if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
+    if address.to_string() != value
+        || address.port() == 0
+        || address.ip().is_unspecified()
+        || address.ip().is_multicast()
+        || address.ip().is_loopback()
+    {
         return None;
     }
     Some(address)
@@ -177,7 +225,11 @@ fn validate_public_key(value: &str) -> bool {
 
 fn validate_dns_server(value: &str) -> Option<IpAddr> {
     let address: IpAddr = value.parse().ok()?;
-    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
+    if address.to_string() != value
+        || address.is_unspecified()
+        || address.is_multicast()
+        || address.is_loopback()
+    {
         return None;
     }
     Some(address)
@@ -278,7 +330,7 @@ mod tests {
 
     #[test]
     fn rejects_loopback_dns_server() {
-        let input = VALID.replace("1.1.1.1", "127.0.0.1");
+        let input = VALID.replace("\\"10.8.0.1\\"", "\\"127.0.0.1\\" );
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::InvalidDnsServer("127.0.0.1".into()))
@@ -287,7 +339,7 @@ mod tests {
 
     #[test]
     fn rejects_multicast_dns_server() {
-        let input = VALID.replace("1.1.1.1", "224.0.0.1");
+        let input = VALID.replace("\\"10.8.0.1\\"", "\\"224.0.0.1\\" );
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::InvalidDnsServer("224.0.0.1".into()))
