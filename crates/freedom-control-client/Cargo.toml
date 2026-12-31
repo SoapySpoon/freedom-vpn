@@ -1,0 +1,19 @@
+[package]
+name = "freedom-control-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Privacy-conscious client for FREEDOM control-plane registration and leases"
+
+[dependencies]
+hex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
