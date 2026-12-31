@@ -8,6 +8,7 @@ description = "Request dispatch and lifecycle coordination for FREEDOM VPN servi
 
 [dependencies]
 freedom-config = { path = "../freedom-config" }
+freedom-directory = { path = "../freedom-directory" }
 freedom-protocol = { path = "../freedom-protocol" }
 freedom-windows-platform = { path = "../windows-platform" }
 
