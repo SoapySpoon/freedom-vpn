@@ -1,0 +1,16 @@
+---
+# Copy to all.yml and encrypt with ansible-vault before deployment.
+wg_interface: wg0
+wg_listen_port: 51820
+uplink_interface: eth0
+admin_ssh_cidr: 192.0.2.10/32
+
+# Documentation-only values. Replace with addresses allocated to this host.
+wg_server_ipv4_cidr: 10.8.0.1/24
+wg_client_ipv4_subnet: 10.8.0.0/24
+wg_server_ipv6_cidr: fd00:8::1/64
+wg_client_ipv6_prefix: fd00:8::/64
+wg_enable_nat66: true
+
+# Store this variable in Ansible Vault. Never commit a real private key.
+wg_server_private_key: "{{ vault_wg_server_private_key }}"
