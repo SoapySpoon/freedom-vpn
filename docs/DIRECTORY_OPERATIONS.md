@@ -35,7 +35,7 @@ trust-root provisioning process is not implemented yet.
 
 ## Payload example
 
-Replace every documentation-only address and key before signing. The gateway
+Replace every documentation-only address, key, and timestamp before signing. The gateway
 public key must be the actual WireGuard public key, and DNS addresses must be
 reachable through the corresponding VPN tunnel.
 
