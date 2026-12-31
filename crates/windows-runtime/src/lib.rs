@@ -203,17 +203,21 @@ impl TunnelManager {
         private_key: &PrivateKey,
         mtu: u16,
     ) -> Result<TunnelHandle, RuntimeError> {
+        let gateway_id = lease.gateway_id();
         let client = directory.client_config(gateway_id)?;
         let gateway = client
             .default_gateway()
             .ok_or(RuntimeError::GatewayNotFound)?;
-
-        let config = generate(&client, gateway_id, private_key, interface_addresses, mtu)
-            .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
         let client_public_key = self
             .cli
             .public_key_for_private(private_key)?
             .to_base64();
+        if client_public_key != lease.client_public_key() {
+            return Err(RuntimeError::ClientKeyMismatch);
+        }
+        let interface_addresses = lease.interface_addresses();
+        let config = generate(&client, gateway_id, private_key, &interface_addresses, mtu)
+            .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
         self.firewall
             .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
 
@@ -443,6 +447,16 @@ impl TunnelManager {
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
+    pub fn verify_lease(
+        &self,
+        _envelope_json: &str,
+        _trusted_provisioning_key: &[u8; 32],
+        _directory: &VerifiedDirectory,
+        _client_public_key: &str,
+    ) -> Result<VerifiedClientLease, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
 
     pub fn start(
         &self,
