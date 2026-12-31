@@ -1,0 +1,17 @@
+[package]
+name = "freedom-windows-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Windows tunnel lifecycle coordinator using official WireGuard tools"
+
+[dependencies]
+freedom-config = { path = "../freedom-config" }
+freedom-secrets = { path = "../freedom-secrets" }
+freedom-wireguard-config = { path = "../freedom-wireguard-config" }
+freedom-windows-storage = { path = "../windows-storage" }
+freedom-windows-wireguard = { path = "../windows-wireguard" }
+
+[lints]
+workspace = true
