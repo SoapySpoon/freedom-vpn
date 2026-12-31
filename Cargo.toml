@@ -10,6 +10,7 @@ members = [
     "crates/freedom-orchestrator",
     "crates/windows-dpapi",
     "crates/windows-storage",
+    "crates/windows-wireguard",
     "crates/windows-platform",
 ]
 
