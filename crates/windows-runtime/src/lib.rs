@@ -28,6 +28,7 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
 pub enum RuntimeError {
     UnsupportedPlatform,
     InvalidConfiguration(ConfigError),
+    GatewayNotFound,
     InvalidWireGuardConfiguration(WireGuardConfigError),
     Storage(StoreError),
     WireGuard(WireGuardError),
@@ -69,7 +70,6 @@ impl From<WireGuardError> for RuntimeError {
 pub struct TunnelHandle {
     tunnel_name: String,
     gateway_id: String,
-    config_path: PathBuf,
     handshake: HandshakeEvidence,
 }
 
@@ -120,9 +120,7 @@ impl TunnelManager {
             .gateways
             .iter()
             .find(|gateway| gateway.id == gateway_id)
-            .ok_or(RuntimeError::InvalidConfiguration(
-                ConfigError::DefaultGatewayMissing(gateway_id.to_owned()),
-            ))?;
+            .ok_or(RuntimeError::GatewayNotFound)?;
 
         let config = generate(client, gateway_id, private_key, interface_addresses, mtu)
             .map_err(RuntimeError::InvalidWireGuardConfiguration)?;
@@ -134,9 +132,16 @@ impl TunnelManager {
         // the official installer may have partially created a service.
         self.cli.install_tunnel_service(&config_path)?;
 
-        let mut last_error = None;
         for _ in 0..DEFAULT_HANDSHAKE_TIMEOUT_SECS {
-            let now = unix_time_now()?;
+            let now = match unix_time_now() {
+                Ok(now) => now,
+                Err(error) => {
+                    if self.cleanup_failed_start().is_err() {
+                        return Err(RuntimeError::CleanupFailed);
+                    }
+                    return Err(error);
+                }
+            };
             match self.cli.verify_peer_handshake(
                 DEFAULT_TUNNEL_NAME,
                 &gateway.public_key,
@@ -147,16 +152,14 @@ impl TunnelManager {
                     return Ok(TunnelHandle {
                         tunnel_name: DEFAULT_TUNNEL_NAME.to_owned(),
                         gateway_id: gateway.id.clone(),
-                        config_path,
                         handshake,
                     });
                 }
                 Err(error) if is_transient_handshake_error(&error) => {
-                    last_error = Some(error);
                     std::thread::sleep(std::time::Duration::from_secs(1));
                 }
                 Err(error) => {
-                    if self.cleanup_failed_start(&config_path).is_err() {
+                    if self.cleanup_failed_start().is_err() {
                         return Err(RuntimeError::CleanupFailed);
                     }
                     return Err(RuntimeError::WireGuard(error));
@@ -164,10 +167,9 @@ impl TunnelManager {
             }
         }
 
-        if self.cleanup_failed_start(&config_path).is_err() {
+        if self.cleanup_failed_start().is_err() {
             return Err(RuntimeError::CleanupFailed);
         }
-        let _ = last_error;
         Err(RuntimeError::HandshakeTimeout)
     }
 
@@ -178,10 +180,9 @@ impl TunnelManager {
         Ok(())
     }
 
-    fn cleanup_failed_start(&self, config_path: &PathBuf) -> Result<(), RuntimeError> {
+    fn cleanup_failed_start(&self) -> Result<(), RuntimeError> {
         self.cli.uninstall_tunnel_service(DEFAULT_TUNNEL_NAME)?;
         self.store.remove_config(DEFAULT_TUNNEL_NAME)?;
-        let _ = config_path;
         Ok(())
     }
 }
@@ -192,6 +193,7 @@ fn is_transient_handshake_error(error: &WireGuardError) -> bool {
         error,
         WireGuardError::PeerNotConfigured
             | WireGuardError::HandshakeMissing
+            | WireGuardError::HandshakeStale { .. }
             | WireGuardError::CommandFailed { .. }
     )
 }
