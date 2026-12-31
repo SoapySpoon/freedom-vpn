@@ -17,6 +17,7 @@ Free, open-source, privacy-first VPN for everyone.
 
 - Rust workspace with a platform-independent connection state model.
 - Strict versioned configuration parsing and semantic validation.
+- Ed25519-signed gateway-directory verification with expiry and sequence checks.
 - Bounded, versioned client-service IPC message types and length-prefixed framing.
 - Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
@@ -29,13 +30,14 @@ Implemented:
 - Platform-independent connection state and verification model.
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
+- Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, and state mapping.
 - Example configuration and documentation of gateway trust and IPC boundaries.
 - Windows CI workflow for formatting, tests, and Clippy.
 
 Not implemented:
+- Production trust-root provisioning, key rotation/revocation, and durable rollback-state storage.
 - Live WireGuard tunnel or production gateway.
-- Authenticated/signed gateway directory or trust-root distribution.
 - Windows named-pipe transport, service process, caller authorization, or network enforcement.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
 - Desktop application, installer, secure updater, or independent security audit.
@@ -50,4 +52,4 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
