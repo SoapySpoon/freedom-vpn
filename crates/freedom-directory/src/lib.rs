@@ -14,7 +14,7 @@ use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
 use serde::Deserialize;
 
 pub const DIRECTORY_SCHEMA_VERSION: u32 = 1;
-const SIGNING_CONTEXT: &[u8] = b"FREEDOM VPN gateway directory v1\\0";
+const SIGNING_CONTEXT: &[u8] = b"FREEDOM VPN gateway directory v1\0";
 pub const MAX_ENVELOPE_BYTES: usize = 512 * 1024;
 pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
 pub const MAX_DIRECTORY_LIFETIME_SECS: u64 = 7 * 24 * 60 * 60;
