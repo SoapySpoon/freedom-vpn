@@ -1,0 +1,185 @@
+#![forbid(unsafe_code)]
+
+//! Unprivileged Windows networking policy model.
+//!
+//! This crate does not call Windows APIs or modify system networking.
+//! It models the order and verification conditions that a future
+//! privileged networking service must enforce.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceState {
+    Stopped,
+    Starting,
+    Verifying,
+    RunningProtected,
+    Blocking,
+    FailedClosed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProtectionChecks {
+    pub tunnel_ready: bool,
+    pub firewall_policy_present: bool,
+    pub routes_verified: bool,
+    pub dns_verified: bool,
+    pub ipv6_policy_verified: bool,
+    pub endpoint_reachable: bool,
+}
+
+impl ProtectionChecks {
+    /// Every required check must pass before protection can be reported.
+    pub fn all_pass(&self) -> bool {
+        self.tunnel_ready
+            && self.firewall_policy_present
+            && self.routes_verified
+            && self.dns_verified
+            && self.ipv6_policy_verified
+            && self.endpoint_reachable
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceAction {
+    PrepareRestrictedFirewall,
+    KeepTrafficBlocked,
+    EstablishWireGuardTunnel,
+    VerifyRoutes,
+    VerifyDns,
+    VerifyIpv6Policy,
+    EnterProtectedState,
+    TearDownTunnel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServicePlan {
+    pub actions: Vec<ServiceAction>,
+    pub resulting_state: ServiceState,
+}
+
+/// Firewall restrictions are prepared before tunnel establishment.
+/// Traffic remains blocked throughout verification.
+pub fn startup_plan() -> ServicePlan {
+    ServicePlan {
+        actions: vec![
+            ServiceAction::PrepareRestrictedFirewall,
+            ServiceAction::KeepTrafficBlocked,
+            ServiceAction::EstablishWireGuardTunnel,
+            ServiceAction::VerifyRoutes,
+            ServiceAction::VerifyDns,
+            ServiceAction::VerifyIpv6Policy,
+        ],
+        resulting_state: ServiceState::Verifying,
+    }
+}
+
+/// Protected state is reachable only after every required check passes.
+pub fn verification_plan(checks: &ProtectionChecks) -> ServicePlan {
+    if checks.all_pass() {
+        ServicePlan {
+            actions: vec![ServiceAction::EnterProtectedState],
+            resulting_state: ServiceState::RunningProtected,
+        }
+    } else {
+        ServicePlan {
+            actions: vec![ServiceAction::KeepTrafficBlocked],
+            resulting_state: ServiceState::FailedClosed,
+        }
+    }
+}
+
+/// Runtime failure blocks traffic before tunnel teardown.
+pub fn failure_plan() -> ServicePlan {
+    ServicePlan {
+        actions: vec![
+            ServiceAction::KeepTrafficBlocked,
+            ServiceAction::TearDownTunnel,
+        ],
+        resulting_state: ServiceState::FailedClosed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn passing_checks() -> ProtectionChecks {
+        ProtectionChecks {
+            tunnel_ready: true,
+            firewall_policy_present: true,
+            routes_verified: true,
+            dns_verified: true,
+            ipv6_policy_verified: true,
+            endpoint_reachable: true,
+        }
+    }
+
+    #[test]
+    fn firewall_is_prepared_before_tunnel_startup() {
+        let plan = startup_plan();
+        let firewall = plan.actions.iter()
+            .position(|action| *action == ServiceAction::PrepareRestrictedFirewall)
+            .unwrap();
+        let tunnel = plan.actions.iter()
+            .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
+            .unwrap();
+
+        assert!(firewall < tunnel);
+        assert_eq!(plan.resulting_state, ServiceState::Verifying);
+    }
+
+    #[test]
+    fn traffic_remains_blocked_during_startup() {
+        let plan = startup_plan();
+        assert_eq!(plan.actions[1], ServiceAction::KeepTrafficBlocked);
+    }
+
+    #[test]
+    fn all_checks_are_required_for_protected_state() {
+        let plan = verification_plan(&passing_checks());
+        assert_eq!(plan.actions, vec![ServiceAction::EnterProtectedState]);
+        assert_eq!(plan.resulting_state, ServiceState::RunningProtected);
+    }
+
+    #[test]
+    fn missing_firewall_policy_fails_closed() {
+        let mut checks = passing_checks();
+        checks.firewall_policy_present = false;
+        let plan = verification_plan(&checks);
+
+        assert_eq!(plan.actions, vec![ServiceAction::KeepTrafficBlocked]);
+        assert_eq!(plan.resulting_state, ServiceState::FailedClosed);
+    }
+
+    #[test]
+    fn dns_failure_fails_closed() {
+        let mut checks = passing_checks();
+        checks.dns_verified = false;
+        assert_eq!(
+            verification_plan(&checks).resulting_state,
+            ServiceState::FailedClosed
+        );
+    }
+
+    #[test]
+    fn ipv6_failure_fails_closed() {
+        let mut checks = passing_checks();
+        checks.ipv6_policy_verified = false;
+        assert_eq!(
+            verification_plan(&checks).resulting_state,
+            ServiceState::FailedClosed
+        );
+    }
+
+    #[test]
+    fn runtime_failure_blocks_before_tunnel_teardown() {
+        let plan = failure_plan();
+        assert_eq!(
+            plan.actions,
+            vec![
+                ServiceAction::KeepTrafficBlocked,
+                ServiceAction::TearDownTunnel,
+            ]
+        );
+        assert_eq!(plan.resulting_state, ServiceState::FailedClosed);
+    }
+}
