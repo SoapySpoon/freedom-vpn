@@ -119,6 +119,9 @@
       ansible.builtin.systemd_service:
         daemon_reload: true
 
+    - name: Apply firewall, resolver, and WireGuard configuration before peer sync
+      ansible.builtin.meta: flush_handlers
+
     - name: Enable and start nftables before WireGuard
       ansible.builtin.systemd_service:
         name: nftables
