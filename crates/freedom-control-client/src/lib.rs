@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 pub const MAX_DIRECTORY_BYTES: usize = 256 * 1024;
 pub const MAX_ENVELOPE_BYTES: usize = 32 * 1024;
+const MAX_SMALL_RESPONSE_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlClientError {
@@ -94,6 +95,33 @@ pub enum LeasePoll {
     Ready { signed_envelope: String },
 }
 
+async fn read_limited_response(
+    mut response: reqwest::Response,
+    maximum_bytes: usize,
+) -> Result<Vec<u8>, ControlClientError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > maximum_bytes as u64)
+    {
+        return Err(ControlClientError::InvalidResponse);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| ControlClientError::Network)?
+    {
+        if body.len().saturating_add(chunk.len()) > maximum_bytes {
+            return Err(ControlClientError::InvalidResponse);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    if body.is_empty() {
+        return Err(ControlClientError::InvalidResponse);
+    }
+    Ok(body)
+}
+
 #[derive(Clone)]
 pub struct ControlPlaneClient {
     base_url: Url,
@@ -135,21 +163,11 @@ impl ControlPlaneClient {
             .send()
             .await
             .map_err(|_| ControlClientError::Network)?;
-        if response.status() != StatusCode::OK
-            || response
-                .content_length()
-                .is_some_and(|length| length > MAX_DIRECTORY_BYTES as u64)
-        {
+        if response.status() != StatusCode::OK {
             return Err(ControlClientError::ServerRejected);
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|_| ControlClientError::Network)?;
-        if bytes.is_empty() || bytes.len() > MAX_DIRECTORY_BYTES {
-            return Err(ControlClientError::InvalidResponse);
-        }
-        String::from_utf8(bytes.to_vec()).map_err(|_| ControlClientError::InvalidResponse)
+        let bytes = read_limited_response(response, MAX_DIRECTORY_BYTES).await?;
+        String::from_utf8(bytes).map_err(|_| ControlClientError::InvalidResponse)
     }
 
     pub async fn register_client(
@@ -161,16 +179,17 @@ impl ControlPlaneClient {
             return Err(ControlClientError::InvalidResponse);
         }
 
-        let challenge: ChallengeResponse = self
+        let challenge_response = self
             .http
             .get(self.endpoint("/v1/challenges"))
             .send()
             .await
             .map_err(|_| ControlClientError::Network)?
             .error_for_status()
-            .map_err(|_| ControlClientError::ServerRejected)?
-            .json()
-            .await
+            .map_err(|_| ControlClientError::ServerRejected)?;
+        let challenge_bytes =
+            read_limited_response(challenge_response, MAX_SMALL_RESPONSE_BYTES).await?;
+        let challenge: ChallengeResponse = serde_json::from_slice(&challenge_bytes)
             .map_err(|_| ControlClientError::InvalidResponse)?;
 
         if challenge.challenge_id.len() != 32
@@ -208,9 +227,9 @@ impl ControlPlaneClient {
         if response.status() != StatusCode::OK {
             return Err(ControlClientError::ServerRejected);
         }
-        let response: RegistrationResponse = response
-            .json()
-            .await
+        let response_bytes =
+            read_limited_response(response, MAX_SMALL_RESPONSE_BYTES).await?;
+        let response: RegistrationResponse = serde_json::from_slice(&response_bytes)
             .map_err(|_| ControlClientError::InvalidResponse)?;
         if response.status != "pending"
             || response.gateway_id != gateway_id
@@ -253,9 +272,9 @@ impl ControlPlaneClient {
         if response.status() != StatusCode::OK {
             return Err(ControlClientError::ServerRejected);
         }
-        let response: LeaseResponse = response
-            .json()
-            .await
+        let response_bytes =
+            read_limited_response(response, MAX_ENVELOPE_BYTES + 1024).await?;
+        let response: LeaseResponse = serde_json::from_slice(&response_bytes)
             .map_err(|_| ControlClientError::InvalidResponse)?;
         if response.envelope.is_empty() || response.envelope.len() > MAX_ENVELOPE_BYTES {
             return Err(ControlClientError::InvalidResponse);
