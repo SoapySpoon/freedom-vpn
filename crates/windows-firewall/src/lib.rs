@@ -14,7 +14,9 @@
 use freedom_windows_storage::{ProtectedConfigStore, StoreError};
 use std::fmt;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirewallError {
@@ -67,7 +69,8 @@ pub struct FirewallGuard {
 impl FirewallGuard {
     /// Construct the guard as Local System. The embedded PowerShell script is
     /// copied into the ACL-restricted FREEDOM ProgramData directory.
-    pub fn new(store: ProtectedConfigStore) -> Result<Self, FirewallError> {
+    pub fn new() -> Result<Self, FirewallError> {
+        let store = ProtectedConfigStore::new()?;
         let script = include_str!("../../../scripts/FREEDOM-Firewall.ps1");
         let script_path = store.write_firewall_script(script)?;
         let state_path = store.firewall_state_path();
@@ -98,9 +101,7 @@ impl FirewallGuard {
         gateway_endpoint: &str,
         wireguard_exe: &Path,
     ) -> Result<(), FirewallError> {
-        let endpoint: SocketAddr = gateway_endpoint
-            .parse()
-            .map_err(|_| FirewallError::InvalidGatewayEndpoint)?;
+        let endpoint = parse_gateway_endpoint(gateway_endpoint)?;
         validate_wireguard_executable(wireguard_exe)?;
         self.run_action(
             "Enable",
@@ -197,6 +198,16 @@ fn validate_wireguard_executable(path: &Path) -> Result<(), FirewallError> {
     Ok(())
 }
 
+fn parse_gateway_endpoint(endpoint: &str) -> Result<SocketAddr, FirewallError> {
+    let socket: SocketAddr = endpoint
+        .parse()
+        .map_err(|_| FirewallError::InvalidGatewayEndpoint)?;
+    if socket.port() == 0 || socket.ip().is_unspecified() || socket.ip().is_multicast() {
+        return Err(FirewallError::InvalidGatewayEndpoint);
+    }
+    Ok(socket)
+}
+
 fn validate_tunnel_alias(alias: &str) -> Result<(), FirewallError> {
     if alias.is_empty()
         || alias.len() > 32
@@ -214,7 +225,7 @@ pub struct FirewallGuard;
 
 #[cfg(not(windows))]
 impl FirewallGuard {
-    pub fn new(_store: ProtectedConfigStore) -> Result<Self, FirewallError> {
+    pub fn new() -> Result<Self, FirewallError> {
         Err(FirewallError::UnsupportedPlatform)
     }
 
@@ -255,15 +266,21 @@ mod tests {
     #[test]
     fn endpoint_requires_ip_literal_and_nonzero_port() {
         assert!("198.51.100.20:51820".parse::<SocketAddr>().is_ok());
-        assert!("vpn.example.com:51820".parse::<SocketAddr>().is_err());
-        assert!("198.51.100.20:0".parse::<SocketAddr>().is_ok());
+        assert_eq!(
+            parse_gateway_endpoint("vpn.example.com:51820"),
+            Err(FirewallError::InvalidGatewayEndpoint)
+        );
+        assert_eq!(
+            parse_gateway_endpoint("198.51.100.20:0"),
+            Err(FirewallError::InvalidGatewayEndpoint)
+        );
     }
 
     #[cfg(not(windows))]
     #[test]
     fn firewall_guard_is_unavailable_off_windows() {
         assert!(matches!(
-            FirewallGuard::new(ProtectedConfigStore::new().unwrap_err().into()),
+            FirewallGuard::new(),
             Err(FirewallError::UnsupportedPlatform)
         ));
     }
