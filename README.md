@@ -16,8 +16,9 @@ Free, open-source, privacy-first VPN for everyone.
 ## Architecture
 
 - Rust workspace with a platform-independent connection state model.
-- A strict configuration crate that rejects unknown fields and validates gateway IDs, IP-literal endpoints, DNS addresses, and WireGuard public-key encoding.
-- Windows-first platform policy model with mandatory gateway identity verification before protection can be reported.
+- Strict versioned configuration parsing and semantic validation.
+- Bounded, versioned client-service IPC message types and length-prefixed framing.
+- Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
 - A narrowly scoped privileged service is intended to own route, firewall, DNS, and tunnel changes.
 - The desktop UI must not directly modify networking state.
@@ -28,13 +29,14 @@ Implemented:
 - Platform-independent connection state and verification model.
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
-- Example configuration and documentation of gateway trust boundaries.
+- Typed IPC request/response types, bounded JSON framing, and state mapping.
+- Example configuration and documentation of gateway trust and IPC boundaries.
 - Windows CI workflow for formatting, tests, and Clippy.
 
 Not implemented:
 - Live WireGuard tunnel or production gateway.
 - Authenticated/signed gateway directory or trust-root distribution.
-- Windows service, named-pipe IPC, firewall enforcement, route/DNS management.
+- Windows named-pipe transport, service process, caller authorization, or network enforcement.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
 - Desktop application, installer, secure updater, or independent security audit.
 
@@ -48,4 +50,4 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
