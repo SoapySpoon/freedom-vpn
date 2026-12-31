@@ -21,7 +21,7 @@ Free, open-source, privacy-first VPN for everyone.
 - Ed25519-signed gateway-directory verification with expiry and sequence checks.
 - Bounded, versioned client-service IPC message types, length-prefixed framing, per-connection replay checks, and a platform-independent request orchestrator.
 - Redacted, non-serializable, zeroizing in-memory private-key wrapper.
-- Narrow Windows DPAPI wrapper for WireGuard-compatible named configuration blobs (interoperability not yet verified).
+- Narrow Windows DPAPI wrapper and ACL-restricted encrypted configuration storage primitives (WireGuard interoperability not yet verified).
 - Windows-first protection policy model with mandatory gateway identity verification.
 - WireGuard is the intended tunnel protocol; live tunnel integration is not implemented.
 - A narrowly scoped privileged service is intended to own route, firewall, DNS, and tunnel changes.
@@ -41,7 +41,7 @@ Implemented:
 
 Not implemented:
 - Production trust-root provisioning, key rotation/revocation, and durable rollback-state storage.
-- Secure key generation or integrated Windows-protected persistent key storage.
+- Secure key generation or an integrated end-to-end private-key lifecycle using the storage primitives.
 - Live WireGuard tunnel or production gateway.
 - WireGuard-compatible DPAPI blob interoperability test against the official Windows client.
 - Windows named-pipe transport, service process, caller authorization, or network enforcement.
