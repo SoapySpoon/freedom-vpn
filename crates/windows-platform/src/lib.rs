@@ -32,6 +32,114 @@ impl From<ServiceState> for ReportedState {
     }
 }
 
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionError {
+    InvalidTransition {
+        from: ServiceState,
+        to: ServiceState,
+    },
+}
+
+/// Pure lifecycle state machine. It does not perform any Windows operations.
+/// A real service must only call completion methods after verifying the
+/// corresponding operating-system operation succeeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceLifecycle {
+    state: ServiceState,
+}
+
+impl Default for ServiceLifecycle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ServiceLifecycle {
+    pub const fn new() -> Self {
+        Self {
+            state: ServiceState::Stopped,
+        }
+    }
+
+    pub const fn state(&self) -> ServiceState {
+        self.state
+    }
+
+    pub fn request_connect(&mut self) -> Result<(), TransitionError> {
+        match self.state {
+            ServiceState::Stopped | ServiceState::FailedClosed => {
+                self.state = ServiceState::Starting;
+                Ok(())
+            }
+            current => Err(TransitionError::InvalidTransition {
+                from: current,
+                to: ServiceState::Starting,
+            }),
+        }
+    }
+
+    pub fn begin_verification(&mut self) -> Result<(), TransitionError> {
+        self.transition(ServiceState::Starting, ServiceState::Verifying)
+    }
+
+    pub fn complete_verification(
+        &mut self,
+        checks: &ProtectionChecks,
+    ) -> Result<ServicePlan, TransitionError> {
+        if self.state != ServiceState::Verifying {
+            return Err(TransitionError::InvalidTransition {
+                from: self.state,
+                to: if checks.all_pass() {
+                    ServiceState::RunningProtected
+                } else {
+                    ServiceState::FailedClosed
+                },
+            });
+        }
+
+        let plan = verification_plan(checks);
+        self.state = plan.resulting_state;
+        Ok(plan)
+    }
+
+    pub fn begin_blocking(&mut self) -> Result<ServicePlan, TransitionError> {
+        match self.state {
+            ServiceState::Starting | ServiceState::Verifying | ServiceState::RunningProtected => {
+                self.state = ServiceState::Blocking;
+                Ok(failure_plan())
+            }
+            current => Err(TransitionError::InvalidTransition {
+                from: current,
+                to: ServiceState::Blocking,
+            }),
+        }
+    }
+
+    pub fn finish_disconnect(&mut self) -> Result<(), TransitionError> {
+        self.transition(ServiceState::Blocking, ServiceState::Stopped)
+    }
+
+    pub fn finish_failure(&mut self) -> Result<(), TransitionError> {
+        self.transition(ServiceState::Blocking, ServiceState::FailedClosed)
+    }
+
+    fn transition(
+        &mut self,
+        expected: ServiceState,
+        next: ServiceState,
+    ) -> Result<(), TransitionError> {
+        if self.state != expected {
+            return Err(TransitionError::InvalidTransition {
+                from: self.state,
+                to: next,
+            });
+        }
+        self.state = next;
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProtectionChecks {
     pub tunnel_ready: bool,
@@ -171,6 +279,70 @@ mod tests {
         let plan = startup_plan_for_config(&config).unwrap();
         assert_eq!(plan.resulting_state, ServiceState::Verifying);
         assert_eq!(plan.actions[0], ServiceAction::ValidateConfiguration);
+    }
+
+
+    #[test]
+    fn lifecycle_requires_starting_then_verifying_before_protected() {
+        let mut lifecycle = ServiceLifecycle::new();
+        assert_eq!(lifecycle.state(), ServiceState::Stopped);
+        lifecycle.request_connect().unwrap();
+        assert_eq!(lifecycle.state(), ServiceState::Starting);
+        lifecycle.begin_verification().unwrap();
+        let plan = lifecycle.complete_verification(&passing_checks()).unwrap();
+
+        assert_eq!(plan.resulting_state, ServiceState::RunningProtected);
+        assert_eq!(lifecycle.state(), ServiceState::RunningProtected);
+    }
+
+    #[test]
+    fn lifecycle_rejects_protected_state_without_verification() {
+        let mut lifecycle = ServiceLifecycle::new();
+        assert!(matches!(
+            lifecycle.complete_verification(&passing_checks()),
+            Err(TransitionError::InvalidTransition { .. })
+        ));
+        assert_eq!(lifecycle.state(), ServiceState::Stopped);
+    }
+
+    #[test]
+    fn lifecycle_failed_verification_cannot_enter_protected() {
+        let mut lifecycle = ServiceLifecycle::new();
+        lifecycle.request_connect().unwrap();
+        lifecycle.begin_verification().unwrap();
+        let mut checks = passing_checks();
+        checks.ipv6_policy_verified = false;
+        let plan = lifecycle.complete_verification(&checks).unwrap();
+
+        assert_eq!(plan.resulting_state, ServiceState::FailedClosed);
+        assert_eq!(lifecycle.state(), ServiceState::FailedClosed);
+    }
+
+    #[test]
+    fn lifecycle_blocks_before_finishing_runtime_failure() {
+        let mut lifecycle = ServiceLifecycle::new();
+        lifecycle.request_connect().unwrap();
+        lifecycle.begin_verification().unwrap();
+        lifecycle.complete_verification(&passing_checks()).unwrap();
+
+        let plan = lifecycle.begin_blocking().unwrap();
+        assert_eq!(lifecycle.state(), ServiceState::Blocking);
+        assert_eq!(plan.actions[0], ServiceAction::KeepTrafficBlocked);
+        lifecycle.finish_failure().unwrap();
+        assert_eq!(lifecycle.state(), ServiceState::FailedClosed);
+    }
+
+    #[test]
+    fn lifecycle_disconnect_requires_blocking_phase() {
+        let mut lifecycle = ServiceLifecycle::new();
+        lifecycle.request_connect().unwrap();
+        assert!(matches!(
+            lifecycle.finish_disconnect(),
+            Err(TransitionError::InvalidTransition { .. })
+        ));
+        lifecycle.begin_blocking().unwrap();
+        lifecycle.finish_disconnect().unwrap();
+        assert_eq!(lifecycle.state(), ServiceState::Stopped);
     }
 
     #[test]
