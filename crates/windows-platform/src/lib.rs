@@ -433,6 +433,36 @@ mod tests {
     }
 
     #[test]
+    fn tunnel_failure_fails_closed() {
+        let mut checks = passing_checks();
+        checks.tunnel_ready = false;
+        assert_eq!(
+            verification_plan(&checks).resulting_state,
+            ServiceState::FailedClosed
+        );
+    }
+
+    #[test]
+    fn route_failure_fails_closed() {
+        let mut checks = passing_checks();
+        checks.routes_verified = false;
+        assert_eq!(
+            verification_plan(&checks).resulting_state,
+            ServiceState::FailedClosed
+        );
+    }
+
+    #[test]
+    fn endpoint_failure_fails_closed() {
+        let mut checks = passing_checks();
+        checks.endpoint_reachable = false;
+        assert_eq!(
+            verification_plan(&checks).resulting_state,
+            ServiceState::FailedClosed
+        );
+    }
+
+    #[test]
     fn dns_failure_fails_closed() {
         let mut checks = passing_checks();
         checks.dns_verified = false;
