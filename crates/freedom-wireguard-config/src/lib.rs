@@ -28,6 +28,7 @@ const PERSISTENT_KEEPALIVE_SECS: u16 = 25;
 pub enum WireGuardConfigError {
     InvalidClientConfiguration(ConfigError),
     GatewayNotFound,
+    InvalidGatewayNetwork,
     InvalidInterfaceAddress(String),
     DuplicateInterfaceAddress(String),
     TooManyInterfaceAddresses,
@@ -124,7 +125,7 @@ fn validate_interface_addresses(
     }
 
     let ipv4_network: Ipv4Net = gateway.client_ipv4_network.parse()
-        .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
+        .map_err(|_| WireGuardConfigError::InvalidGatewayNetwork)?;
     let ipv6_network: Ipv6Net = gateway.client_ipv6_prefix.parse()
         .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
     let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
@@ -147,8 +148,11 @@ fn validate_interface_addresses(
             .parse()
             .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
 
-        if ip.to_string() != ip_text || prefix.to_string() != prefix_text || !seen.insert(ip) {
+        if ip.to_string() != ip_text || prefix.to_string() != prefix_text {
             return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
+        }
+        if !seen.insert(ip) {
+            return Err(WireGuardConfigError::DuplicateInterfaceAddress(address.clone()));
         }
 
         match ip {
@@ -276,6 +280,24 @@ mod tests {
         let invalid = vec!["10.8.0.2/33".into(), "fd00:8::2/128".into()];
         assert!(matches!(
             generate(&config(), "gateway-east", &private_key(), &invalid, DEFAULT_MTU),
+            Err(WireGuardConfigError::InvalidInterfaceAddress(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_interface_addresses_outside_gateway_subnets() {
+        let outside = vec!["10.9.0.2/32".into(), "fd00:8::2/128".into()];
+        assert!(matches!(
+            generate(&config(), "gateway-east", &private_key(), &outside, DEFAULT_MTU),
+            Err(WireGuardConfigError::InvalidInterfaceAddress(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_gateway_resolver_as_client_interface_address() {
+        let server_address = vec!["10.8.0.1/32".into(), "fd00:8::2/128".into()];
+        assert!(matches!(
+            generate(&config(), "gateway-east", &private_key(), &server_address, DEFAULT_MTU),
             Err(WireGuardConfigError::InvalidInterfaceAddress(_))
         ));
     }
