@@ -21,3 +21,7 @@ zeroize.workspace = true
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "freedom-directory-pubkey"
+path = "src/bin/public_key.rs"
