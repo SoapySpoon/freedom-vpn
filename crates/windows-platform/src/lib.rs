@@ -6,6 +6,7 @@
 //! It models the order and verification conditions that a future
 //! privileged networking service must enforce.
 
+use freedom_config::{ClientConfig, ConfigError};
 use freedom_protocol::ReportedState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,13 @@ pub struct ServicePlan {
     pub resulting_state: ServiceState,
 }
 
+/// Validate a parsed configuration before producing a startup plan.
+/// This function models policy only; it does not execute OS operations.
+pub fn startup_plan_for_config(config: &ClientConfig) -> Result<ServicePlan, ConfigError> {
+    config.validate()?;
+    Ok(startup_plan())
+}
+
 /// Validate local configuration, restrict traffic, then establish the tunnel.
 /// Traffic remains blocked while all tunnel and network checks are performed.
 pub fn startup_plan() -> ServicePlan {
@@ -123,6 +131,19 @@ pub fn failure_plan() -> ServicePlan {
 mod tests {
     use super::*;
 
+    const VALID_CONFIG: &str = r#"{
+        "schema_version": 1,
+        "default_gateway": "gateway-east",
+        "dns_mode": "tunnel_only",
+        "dns_servers": ["1.1.1.1"],
+        "gateways": [{
+            "id": "gateway-east",
+            "name": "Example gateway",
+            "endpoint": "198.51.100.20:51820",
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        }]
+    }"#;
+
     fn passing_checks() -> ProtectionChecks {
         ProtectionChecks {
             tunnel_ready: true,
@@ -133,6 +154,23 @@ mod tests {
             ipv6_policy_verified: true,
             endpoint_reachable: true,
         }
+    }
+
+    #[test]
+    fn invalid_config_is_rejected_before_startup_plan() {
+        let config = ClientConfig::parse(
+            &VALID_CONFIG.replace("\"schema_version\": 1", "\"schema_version\": 99"),
+        )
+        .unwrap_err();
+        assert_eq!(config, ConfigError::UnsupportedSchemaVersion(99));
+    }
+
+    #[test]
+    fn valid_config_produces_verifying_startup_plan() {
+        let config = ClientConfig::parse(VALID_CONFIG).unwrap();
+        let plan = startup_plan_for_config(&config).unwrap();
+        assert_eq!(plan.resulting_state, ServiceState::Verifying);
+        assert_eq!(plan.actions[0], ServiceAction::ValidateConfiguration);
     }
 
     #[test]
