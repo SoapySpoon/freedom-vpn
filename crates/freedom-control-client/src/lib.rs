@@ -58,7 +58,6 @@ struct LeaseResponse {
     envelope: String,
 }
 
-#[derive(Debug)]
 pub struct Registration {
     pub gateway_id: String,
     pub client_public_key: String,
@@ -66,6 +65,20 @@ pub struct Registration {
     pub client_ipv6_address: String,
     pub poll_after_secs: u32,
     registration_token: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for Registration {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Registration")
+            .field("gateway_id", &self.gateway_id)
+            .field("client_public_key", &self.client_public_key)
+            .field("client_ipv4_address", &self.client_ipv4_address)
+            .field("client_ipv6_address", &self.client_ipv6_address)
+            .field("poll_after_secs", &self.poll_after_secs)
+            .field("registration_token", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl Registration {
@@ -367,10 +380,10 @@ mod tests {
 
     #[test]
     fn rejects_non_https_control_plane_url() {
-        assert_eq!(
+        assert!(matches!(
             ControlPlaneClient::new("http://localhost:8080"),
             Err(ControlClientError::InvalidBaseUrl)
-        );
+        ));
     }
 
     #[test]
