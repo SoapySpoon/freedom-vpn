@@ -1,0 +1,22 @@
+[package]
+name = "freedom-windows-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Windows Service Control Manager host for FREEDOM VPN"
+
+[[bin]]
+name = "freedom-service"
+path = "src/main.rs"
+
+[dependencies]
+freedom-protocol = { path = "../freedom-protocol" }
+freedom-windows-ipc = { path = "../windows-ipc" }
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-service.workspace = true
+
+[lints]
+workspace = true
