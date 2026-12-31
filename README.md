@@ -36,7 +36,8 @@ Implemented:
 - Windows startup/failure policy model with fail-closed decisions.
 - Strict versioned client configuration parser and semantic validation.
 - Ed25519-signed gateway-directory verification, protected sequence persistence, and offline signing/public-key derivation tools.
-- Ansible template for self-hosted WireGuard gateway, nftables, and Unbound deployment (not deployed or tested).
+- Ansible template for self-hosted WireGuard gateway, nftables, Unbound, and peer synchronization (not deployed or tested).
+- Windows Local System service host and bounded local named-pipe IPC transport; connection requests are deliberately rejected until provisioning is configured.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
@@ -52,7 +53,7 @@ Not implemented:
 - Secure key generation or an integrated end-to-end private-key lifecycle using the storage primitives.
 - Verified live WireGuard tunnel operation or production gateway.
 - WireGuard-compatible DPAPI blob interoperability test against the official Windows client.
-- FREEDOM Windows service host, named-pipe transport, caller authorization, and verified end-to-end network enforcement.
+- Integration of the Windows service host with the runtime, production trust-root pinning, authenticated client provisioning, and verified end-to-end network enforcement.
 - Real-machine verification of the persistent firewall guard, route installation, DNS behavior, and IPv4/IPv6 leak prevention.
 - Verified kill switch or real-machine IPv4/IPv6 leak prevention.
 - Desktop application, installer, secure updater, or independent security audit.
@@ -68,4 +69,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/DIRECTORY_OPERATIONS.md](docs/DIRECTORY_OPERATIONS.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/DIRECTORY_OPERATIONS.md](docs/DIRECTORY_OPERATIONS.md), [docs/WINDOWS_SERVICE.md](docs/WINDOWS_SERVICE.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
