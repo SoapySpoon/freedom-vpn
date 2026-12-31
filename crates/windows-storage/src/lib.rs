@@ -15,6 +15,7 @@ use freedom_wireguard_config::WireGuardConfig;
 use freedom_secrets::{PrivateKey, PrivateKeyError};
 use std::fmt;
 use std::path::PathBuf;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -27,6 +28,10 @@ pub enum StoreError {
     ConfigAlreadyExists,
     ConfigMissing,
     ConfigTooLarge,
+    SecretAlreadyExists,
+    SecretMissing,
+    SecretTooLarge,
+    InvalidSecret,
     ScriptTooLarge,
     DirectorySequenceRollback,
     InvalidDirectorySequence,
@@ -50,6 +55,10 @@ impl fmt::Display for StoreError {
             Self::ConfigAlreadyExists => formatter.write_str("protected tunnel configuration already exists"),
             Self::ConfigMissing => formatter.write_str("protected tunnel configuration does not exist"),
             Self::ConfigTooLarge => formatter.write_str("protected tunnel configuration exceeds the size limit"),
+            Self::SecretAlreadyExists => formatter.write_str("protected secret already exists"),
+            Self::SecretMissing => formatter.write_str("protected secret does not exist"),
+            Self::SecretTooLarge => formatter.write_str("protected secret exceeds the size limit"),
+            Self::InvalidSecret => formatter.write_str("protected secret has an invalid format"),
             Self::ScriptTooLarge => formatter.write_str("embedded firewall script exceeds the size limit"),
             Self::DirectorySequenceRollback => formatter.write_str("gateway directory sequence rollback was rejected"),
             Self::InvalidDirectorySequence => formatter.write_str("protected gateway directory sequence state is invalid"),
@@ -69,6 +78,10 @@ impl From<DpapiError> for StoreError {
     fn from(error: DpapiError) -> Self {
         Self::Dpapi(error)
     }
+}
+
+fn valid_registration_token(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (byte >= b'a' && byte <= b'f'))
 }
 
 fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
@@ -186,6 +199,99 @@ mod imp {
                 return Err(StoreError::ConfigTooLarge);
             }
             Ok(encrypted)
+        }
+
+        /// Persist the control-plane bearer token under Local System DPAPI.
+        pub fn save_registration_token(&self, token: &str) -> Result<(), StoreError> {
+            if !valid_registration_token(token) {
+                return Err(StoreError::InvalidSecret);
+            }
+            self.write_secret_blob("registration-token", "FREEDOM-REG", token.as_bytes())
+        }
+
+        /// Load the registration token into zeroizing memory.
+        pub fn load_registration_token(&self) -> Result<Zeroizing<String>, StoreError> {
+            let encrypted = self.read_secret_blob("registration-token")?;
+            let plaintext = unprotect_for_wireguard(&encrypted, "FREEDOM-REG")?;
+            let token = String::from_utf8(plaintext.to_vec()).map_err(|_| StoreError::InvalidSecret)?;
+            if !valid_registration_token(&token) {
+                return Err(StoreError::InvalidSecret);
+            }
+            Ok(Zeroizing::new(token))
+        }
+
+        /// Persist the client private key before registration.
+        pub fn save_client_private_key(&self, private_key: &PrivateKey) -> Result<(), StoreError> {
+            private_key.with_base64(|encoded| {
+                self.write_secret_blob("client-private-key", "FREEDOM-KEY", encoded.as_bytes())
+            })
+        }
+
+        /// Recover the client private key into its zeroizing key wrapper.
+        pub fn load_client_private_key(&self) -> Result<PrivateKey, StoreError> {
+            let encrypted = self.read_secret_blob("client-private-key")?;
+            let plaintext = unprotect_for_wireguard(&encrypted, "FREEDOM-KEY")?;
+            let encoded = std::str::from_utf8(&plaintext).map_err(|_| StoreError::InvalidSecret)?;
+            PrivateKey::from_base64(encoded).map_err(StoreError::PrivateKey)
+        }
+
+        pub fn remove_registration_token(&self) -> Result<(), StoreError> {
+            self.remove_secret_blob("registration-token")
+        }
+
+        fn write_secret_blob(&self, name: &str, description: &str, plaintext: &[u8]) -> Result<(), StoreError> {
+            if plaintext.is_empty() || plaintext.len() > 1024 {
+                return Err(StoreError::SecretTooLarge);
+            }
+            let encrypted = protect_for_wireguard(plaintext, description)?;
+            if encrypted.len() > 4096 {
+                return Err(StoreError::SecretTooLarge);
+            }
+            let path = self.directory.join(format!("{name}.dpapi"));
+            let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err(StoreError::SecretAlreadyExists),
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if let Err(error) = file.write_all(&encrypted).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return Err(StoreError::Io(error.to_string()));
+            }
+            Ok(())
+        }
+
+        fn read_secret_blob(&self, name: &str) -> Result<Vec<u8>, StoreError> {
+            let path = self.directory.join(format!("{name}.dpapi"));
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(StoreError::SecretMissing),
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(StoreError::ReparsePoint);
+            }
+            if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 4096 {
+                return Err(StoreError::SecretTooLarge);
+            }
+            let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
+            let mut encrypted = Vec::with_capacity(metadata.len() as usize);
+            file.take(4097).read_to_end(&mut encrypted).map_err(|error| StoreError::Io(error.to_string()))?;
+            if encrypted.is_empty() || encrypted.len() > 4096 {
+                return Err(StoreError::SecretTooLarge);
+            }
+            Ok(encrypted)
+        }
+
+        fn remove_secret_blob(&self, name: &str) -> Result<(), StoreError> {
+            let path = self.directory.join(format!("{name}.dpapi"));
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => return Err(StoreError::ReparsePoint),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(StoreError::SecretMissing),
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            }
+            fs::remove_file(&path).map_err(|error| StoreError::Io(error.to_string()))
         }
 
         /// Write the embedded, non-secret firewall control script into the
@@ -476,6 +582,12 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
+    pub fn save_registration_token(&self, _token: &str) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
+    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, StoreError> { Err(StoreError::UnsupportedPlatform) }
+    pub fn save_client_private_key(&self, _private_key: &PrivateKey) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
+    pub fn load_client_private_key(&self) -> Result<PrivateKey, StoreError> { Err(StoreError::UnsupportedPlatform) }
+    pub fn remove_registration_token(&self) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
+
     pub fn write_firewall_script(&self, _script: &str) -> Result<PathBuf, StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
@@ -582,6 +694,14 @@ fn extract_private_key(plaintext: &[u8]) -> Result<PrivateKey, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_tokens_require_canonical_lowercase_hex() {
+        assert!(valid_registration_token(&"a1".repeat(32)));
+        assert!(!valid_registration_token(&"A1".repeat(32)));
+        assert!(!valid_registration_token(&"a1".repeat(31)));
+        assert!(!valid_registration_token(&"g1".repeat(32)));
+    }
 
     #[test]
     fn tunnel_names_are_safe_file_name_components() {
