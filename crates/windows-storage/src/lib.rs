@@ -9,6 +9,7 @@
 //! with the official WireGuard tunnel service.
 
 use freedom_windows_dpapi::{protect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
+use freedom_wireguard_config::WireGuardConfig;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -106,7 +107,15 @@ mod imp {
 
         /// Encrypt and atomically create a new tunnel configuration file.
         /// Existing files are never overwritten implicitly.
-        pub fn write_config(
+        pub fn write_wireguard_config(
+            &self,
+            tunnel_name: &str,
+            config: &WireGuardConfig,
+        ) -> Result<PathBuf, StoreError> {
+            self.write_config(tunnel_name, config.as_bytes())
+        }
+
+        fn write_config(
             &self,
             tunnel_name: &str,
             plaintext_config: &[u8],
@@ -241,10 +250,10 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
-    pub fn write_config(
+    pub fn write_wireguard_config(
         &self,
         _tunnel_name: &str,
-        _plaintext_config: &[u8],
+        _config: &WireGuardConfig,
     ) -> Result<PathBuf, StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
