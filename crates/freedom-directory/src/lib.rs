@@ -219,7 +219,11 @@ mod tests {
     fn rejects_payload_tampering() {
         let key = root_key();
         let envelope = signed_envelope(PAYLOAD, &key);
-        let tampered = envelope.replace("\"sequence\": 4", "\"sequence\": 5");
+        let changed_payload = PAYLOAD.replace("\"sequence\": 4", "\"sequence\": 5");
+        let mut value: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        value["payload"] = serde_json::Value::String(STANDARD.encode(changed_payload.as_bytes()));
+        let tampered = value.to_string();
+
         assert_eq!(
             VerifiedDirectory::verify(&tampered, &key.verifying_key().to_bytes(), 1500, 0),
             Err(DirectoryError::SignatureVerificationFailed)
@@ -268,6 +272,18 @@ mod tests {
         assert_eq!(
             VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
             Err(DirectoryError::LifetimeTooLong)
+        );
+    }
+
+    #[test]
+    fn rejects_not_yet_valid_directory() {
+        let key = root_key();
+        let payload = PAYLOAD.replace("\"issued_at\": 1000", "\"issued_at\": 2000")
+            .replace("\"expires_at\": 2000", "\"expires_at\": 3000");
+        let envelope = signed_envelope(&payload, &key);
+        assert_eq!(
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1000, 0),
+            Err(DirectoryError::NotYetValid)
         );
     }
 
