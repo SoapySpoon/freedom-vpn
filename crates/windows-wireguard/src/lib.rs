@@ -1,0 +1,414 @@
+#![forbid(unsafe_code)]
+
+//! Narrow process integration with the official WireGuard for Windows tools.
+//!
+//! This crate invokes wireguard.exe with an encrypted .conf.dpapi file and
+//! uses wg.exe latest-handshakes output to verify a configured peer handshake.
+//! It does not implement WireGuard cryptography, install firewall policy,
+//! verify routes or DNS, or establish a complete kill switch.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+pub const MAX_HANDSHAKE_OUTPUT_BYTES: usize = 16 * 1024;
+pub const DEFAULT_MAX_HANDSHAKE_AGE_SECS: u64 = 180;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WireGuardError {
+    UnsupportedPlatform,
+    InvalidTunnelName,
+    InvalidConfigPath,
+    ConfigMissing,
+    ExecutableMissing,
+    ExecutableReparsePoint,
+    Io(String),
+    CommandFailed {
+        tool: &'static str,
+        exit_code: Option<i32>,
+    },
+    OutputTooLarge,
+    InvalidHandshakeOutput,
+    PeerNotConfigured,
+    HandshakeMissing,
+    HandshakeFromFuture,
+    HandshakeStale {
+        age_secs: u64,
+        maximum_age_secs: u64,
+    },
+}
+
+impl fmt::Display for WireGuardError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedPlatform => formatter.write_str("WireGuard CLI integration is Windows-only"),
+            Self::InvalidTunnelName => formatter.write_str("invalid WireGuard tunnel name"),
+            Self::InvalidConfigPath => formatter.write_str("invalid encrypted WireGuard config path"),
+            Self::ConfigMissing => formatter.write_str("encrypted WireGuard config file is missing"),
+            Self::ExecutableMissing => formatter.write_str("official WireGuard executable is missing"),
+            Self::ExecutableReparsePoint => formatter.write_str("WireGuard executable cannot be a reparse point"),
+            Self::Io(message) => write!(formatter, "WireGuard process I/O failed: {message}"),
+            Self::CommandFailed { tool, exit_code } => {
+                write!(formatter, "{tool} failed with exit code {exit_code:?}")
+            }
+            Self::OutputTooLarge => formatter.write_str("WireGuard command output exceeds the size limit"),
+            Self::InvalidHandshakeOutput => formatter.write_str("wg.exe returned invalid handshake output"),
+            Self::PeerNotConfigured => formatter.write_str("expected gateway peer is not configured in the tunnel"),
+            Self::HandshakeMissing => formatter.write_str("no handshake has been recorded for the gateway"),
+            Self::HandshakeFromFuture => formatter.write_str("gateway handshake timestamp is in the future"),
+            Self::HandshakeStale { age_secs, maximum_age_secs } => {
+                write!(formatter, "gateway handshake is stale ({age_secs}s; maximum {maximum_age_secs}s)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for WireGuardError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandshakeEvidence {
+    pub public_key: String,
+    pub last_handshake_unix_secs: u64,
+}
+
+pub struct WireGuardCli {
+    wireguard_exe: PathBuf,
+    wg_exe: PathBuf,
+}
+
+impl WireGuardCli {
+    #[cfg(windows)]
+    pub fn discover() -> Result<Self, WireGuardError> {
+        use std::fs;
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        let program_files = std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+        let directory = program_files.join("WireGuard");
+        let wireguard_exe = directory.join("wireguard.exe");
+        let wg_exe = directory.join("wg.exe");
+
+        for executable in [&wireguard_exe, &wg_exe] {
+            let metadata = fs::symlink_metadata(executable)
+                .map_err(|_| WireGuardError::ExecutableMissing)?;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(WireGuardError::ExecutableReparsePoint);
+            }
+            if !metadata.is_file() {
+                return Err(WireGuardError::ExecutableMissing);
+            }
+        }
+
+        Ok(Self {
+            wireguard_exe,
+            wg_exe,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub fn discover() -> Result<Self, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Install and start a tunnel service using an encrypted .conf.dpapi file.
+    /// No plaintext tunnel configuration is passed on the command line.
+    #[cfg(windows)]
+    pub fn install_tunnel_service(
+        &self,
+        encrypted_config_path: &Path,
+    ) -> Result<(), WireGuardError> {
+        use std::fs;
+        use std::os::windows::fs::MetadataExt;
+        use std::process::Command;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        let tunnel_name = tunnel_name_from_config_path(encrypted_config_path)?;
+        let metadata = fs::symlink_metadata(encrypted_config_path)
+            .map_err(|_| WireGuardError::ConfigMissing)?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || !metadata.is_file()
+        {
+            return Err(WireGuardError::InvalidConfigPath);
+        }
+
+        let output = Command::new(&self.wireguard_exe)
+            .arg("/installtunnelservice")
+            .arg(encrypted_config_path)
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+        if !output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wireguard.exe",
+                exit_code: output.status.code(),
+            });
+        }
+
+        let _ = tunnel_name;
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    pub fn install_tunnel_service(
+        &self,
+        _encrypted_config_path: &Path,
+    ) -> Result<(), WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Stop and uninstall a tunnel service. Remove its encrypted configuration
+    /// only after this operation succeeds.
+    #[cfg(windows)]
+    pub fn uninstall_tunnel_service(
+        &self,
+        tunnel_name: &str,
+    ) -> Result<(), WireGuardError> {
+        use std::process::Command;
+
+        validate_tunnel_name(tunnel_name)?;
+        let output = Command::new(&self.wireguard_exe)
+            .arg("/uninstalltunnelservice")
+            .arg(tunnel_name)
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+        if !output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wireguard.exe",
+                exit_code: output.status.code(),
+            });
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    pub fn uninstall_tunnel_service(
+        &self,
+        _tunnel_name: &str,
+    ) -> Result<(), WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Confirm that the expected peer has a recent handshake. This verifies
+    /// peer configuration and handshake freshness only; it does not verify
+    /// routes, DNS, firewall policy, or leak protection.
+    #[cfg(windows)]
+    pub fn verify_peer_handshake(
+        &self,
+        tunnel_name: &str,
+        expected_public_key: &str,
+        now_unix_secs: u64,
+        maximum_age_secs: u64,
+    ) -> Result<HandshakeEvidence, WireGuardError> {
+        use std::process::Command;
+
+        validate_tunnel_name(tunnel_name)?;
+        let output = Command::new(&self.wg_exe)
+            .arg("show")
+            .arg(tunnel_name)
+            .arg("latest-handshakes")
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+
+        if !output.status.success() {
+            return Err(WireGuardError::CommandFailed {
+                tool: "wg.exe",
+                exit_code: output.status.code(),
+            });
+        }
+        if output.stdout.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
+            return Err(WireGuardError::OutputTooLarge);
+        }
+
+        let text = std::str::from_utf8(&output.stdout)
+            .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
+        verify_peer_handshake(text, expected_public_key, now_unix_secs, maximum_age_secs)
+    }
+
+    #[cfg(not(windows))]
+    pub fn verify_peer_handshake(
+        &self,
+        _tunnel_name: &str,
+        _expected_public_key: &str,
+        _now_unix_secs: u64,
+        _maximum_age_secs: u64,
+    ) -> Result<HandshakeEvidence, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+}
+
+pub fn verify_peer_handshake(
+    output: &str,
+    expected_public_key: &str,
+    now_unix_secs: u64,
+    maximum_age_secs: u64,
+) -> Result<HandshakeEvidence, WireGuardError> {
+    if output.len() > MAX_HANDSHAKE_OUTPUT_BYTES {
+        return Err(WireGuardError::OutputTooLarge);
+    }
+
+    let mut found = None;
+    for line in output.lines() {
+        let mut fields = line.split_whitespace();
+        let public_key = fields
+            .next()
+            .ok_or(WireGuardError::InvalidHandshakeOutput)?;
+        let timestamp = fields
+            .next()
+            .ok_or(WireGuardError::InvalidHandshakeOutput)?;
+        if fields.next().is_some() || public_key.is_empty() {
+            return Err(WireGuardError::InvalidHandshakeOutput);
+        }
+        let timestamp = timestamp
+            .parse::<u64>()
+            .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
+
+        if public_key == expected_public_key {
+            if found.is_some() {
+                return Err(WireGuardError::InvalidHandshakeOutput);
+            }
+            found = Some(HandshakeEvidence {
+                public_key: public_key.to_owned(),
+                last_handshake_unix_secs: timestamp,
+            });
+        }
+    }
+
+    let evidence = found.ok_or(WireGuardError::PeerNotConfigured)?;
+    if evidence.last_handshake_unix_secs == 0 {
+        return Err(WireGuardError::HandshakeMissing);
+    }
+    if evidence.last_handshake_unix_secs > now_unix_secs {
+        return Err(WireGuardError::HandshakeFromFuture);
+    }
+
+    let age_secs = now_unix_secs - evidence.last_handshake_unix_secs;
+    if age_secs > maximum_age_secs {
+        return Err(WireGuardError::HandshakeStale {
+            age_secs,
+            maximum_age_secs,
+        });
+    }
+    Ok(evidence)
+}
+
+fn validate_tunnel_name(name: &str) -> Result<(), WireGuardError> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(WireGuardError::InvalidTunnelName);
+    }
+    Ok(())
+}
+
+fn tunnel_name_from_config_path(path: &Path) -> Result<String, WireGuardError> {
+    if !path.is_absolute() {
+        return Err(WireGuardError::InvalidConfigPath);
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(WireGuardError::InvalidConfigPath)?;
+    let name = file_name
+        .strip_suffix(".conf.dpapi")
+        .ok_or(WireGuardError::InvalidConfigPath)?;
+    validate_tunnel_name(name)?;
+    Ok(name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PEER_A: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    const PEER_B: &str = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+
+    #[test]
+    fn accepts_recent_handshake_for_expected_peer() {
+        let output = format!("{PEER_A}\t990\n{PEER_B}\t995\n");
+        let evidence = verify_peer_handshake(&output, PEER_B, 1000, 30).unwrap();
+        assert_eq!(evidence.public_key, PEER_B);
+        assert_eq!(evidence.last_handshake_unix_secs, 995);
+    }
+
+    #[test]
+    fn rejects_peer_not_in_tunnel() {
+        assert_eq!(
+            verify_peer_handshake(&format!("{PEER_A}\t990\n"), PEER_B, 1000, 30),
+            Err(WireGuardError::PeerNotConfigured)
+        );
+    }
+
+    #[test]
+    fn rejects_missing_handshake() {
+        assert_eq!(
+            verify_peer_handshake(&format!("{PEER_B}\t0\n"), PEER_B, 1000, 30),
+            Err(WireGuardError::HandshakeMissing)
+        );
+    }
+
+    #[test]
+    fn rejects_stale_handshake() {
+        assert_eq!(
+            verify_peer_handshake(&format!("{PEER_B}\t900\n"), PEER_B, 1000, 30),
+            Err(WireGuardError::HandshakeStale {
+                age_secs: 100,
+                maximum_age_secs: 30
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_future_handshake_timestamp() {
+        assert_eq!(
+            verify_peer_handshake(&format!("{PEER_B}\t1001\n"), PEER_B, 1000, 30),
+            Err(WireGuardError::HandshakeFromFuture)
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_handshake_output() {
+        assert_eq!(
+            verify_peer_handshake("not-a-valid-row\n", PEER_B, 1000, 30),
+            Err(WireGuardError::InvalidHandshakeOutput)
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_handshake_output() {
+        let oversized = "x".repeat(MAX_HANDSHAKE_OUTPUT_BYTES + 1);
+        assert_eq!(
+            verify_peer_handshake(&oversized, PEER_B, 1000, 30),
+            Err(WireGuardError::OutputTooLarge)
+        );
+    }
+
+    #[test]
+    fn tunnel_name_is_extracted_only_from_dpapi_config_name() {
+        assert_eq!(
+            tunnel_name_from_config_path(Path::new(r"C:\ProgramData\FREEDOM\freedom.conf.dpapi"))
+                .unwrap(),
+            "freedom"
+        );
+        assert_eq!(
+            tunnel_name_from_config_path(Path::new(r"C:\ProgramData\FREEDOM\..\evil.conf.dpapi")),
+            Err(WireGuardError::InvalidTunnelName)
+        );
+        assert_eq!(
+            tunnel_name_from_config_path(Path::new("freedom.conf.dpapi")),
+            Err(WireGuardError::InvalidConfigPath)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_tunnel_names() {
+        assert_eq!(
+            validate_tunnel_name("../freedom"),
+            Err(WireGuardError::InvalidTunnelName)
+        );
+    }
+}
