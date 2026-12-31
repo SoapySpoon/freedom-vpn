@@ -63,6 +63,7 @@ pub enum RejectionCode {
     InvalidRequest,
     UnsupportedVersion,
     UnknownGateway,
+    NotConfigured,
     Busy,
     InternalError,
 }
