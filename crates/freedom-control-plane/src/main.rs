@@ -309,6 +309,10 @@ fn initialize_database(path: &Path) -> Result<Connection, String> {
              PRAGMA synchronous=FULL;
              PRAGMA secure_delete=ON;
              PRAGMA foreign_keys=ON;
+             CREATE TABLE IF NOT EXISTS metadata (
+                 key TEXT PRIMARY KEY,
+                 value INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS peers (
                  public_key TEXT PRIMARY KEY,
                  gateway_id TEXT NOT NULL,
