@@ -15,6 +15,31 @@ release.
 
 ## Generated policy
 
+The generator writes exactly one peer and both default routes:
+- 0.0.0.0/0
+- ::/0
+
+It does not emit a Table = off directive. This matches the documented
+WireGuard for Windows native kill-switch activation conditions: one peer with
+an AllowedIPs /0 route, with the normal routing table behavior. The runtime
+also queries wg.exe and rejects any active tunnel that does not report exactly
+one peer with both default routes.
+
+The native WireGuard kill switch installs Windows Filtering Platform rules
+that allow the tunnel, configured DNS, loopback, DHCP, and IPv6 NDP while
+blocking other traffic. This behavior is provided by WireGuard for Windows,
+not custom FREEDOM firewall code. See
+https://github.com/WireGuard/wireguard-windows/blob/master/docs/netquirk.md
+and
+https://github.com/WireGuard/wireguard-windows/blob/master/tunnel/firewall/blocker.go.
+
+**Important limitation:** WireGuard's current implementation creates a
+dynamic WFP session. Those filters are removed when the tunnel service shuts
+down or its process exits. This does not provide an independent persistent
+kill switch across a service crash. FREEDOM still needs a separate crash-safe
+guard and real-machine fault-injection tests before claiming complete
+fail-closed protection.
+
 The generator writes only:
 - Interface private key.
 - Interface addresses.
