@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/freedom-core",
     "crates/freedom-config",
+    "crates/freedom-protocol",
     "crates/windows-platform",
 ]
 
