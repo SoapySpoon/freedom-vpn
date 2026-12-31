@@ -229,6 +229,18 @@ pub fn verification_plan(checks: &ProtectionChecks) -> ServicePlan {
     }
 }
 
+/// Normal disconnect blocks traffic before tunnel teardown and returns
+/// to Stopped only after the service worker confirms teardown succeeded.
+pub fn disconnect_plan() -> ServicePlan {
+    ServicePlan {
+        actions: vec![
+            ServiceAction::KeepTrafficBlocked,
+            ServiceAction::TearDownTunnel,
+        ],
+        resulting_state: ServiceState::Stopped,
+    }
+}
+
 /// Runtime failure blocks traffic before tunnel teardown.
 pub fn failure_plan() -> ServicePlan {
     ServicePlan {
