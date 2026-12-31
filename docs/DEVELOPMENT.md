@@ -10,22 +10,30 @@ be described as production-ready solely because unit tests pass.
 - [x] Define platform-independent connection state and verification interfaces.
 - [x] Define Windows fail-closed startup and failure policy model.
 - [x] Add strict versioned client configuration parsing and validation.
-- [ ] Run the full workspace test, formatting, and Clippy checks after the current implementation batch.
-- [ ] Add dependency auditing and reproducible release builds.
+- [x] Add Dependabot updates and cargo-deny dependency policy checks.
+- [ ] Run the full workspace test, formatting, Clippy, and dependency-policy checks after the current implementation batch.
+- [ ] Add reproducible release builds and artifact provenance.
 
 ## Milestone 1 — authenticated gateway configuration
 
 - [x] Validate gateway identifiers, IP-literal endpoints, and WireGuard public-key encoding.
-- [ ] Define a signed gateway-directory format and canonical serialization.
-- [ ] Implement signature verification against a securely distributed trust root.
-- [ ] Define key rotation, expiry, rollback prevention, and emergency revocation.
-- [ ] Add test vectors and malformed-directory tests.
+- [x] Define a signed gateway-directory envelope whose signature covers exact payload bytes.
+- [x] Implement strict Ed25519 verification against a caller-supplied trust root.
+- [x] Enforce directory schema, expiry, maximum validity window, and caller-supplied sequence floor.
+- [x] Add tests for valid signatures, tampering, wrong trust roots, expiry, rollback, and malformed payloads.
+- [ ] Provision the initial trust root securely in the application.
+- [ ] Define root/delegated signing-key rotation, revocation, and emergency recovery.
+- [ ] Persist accepted sequence state in protected local storage and test rollback after restore.
 
 ## Milestone 2 — Windows service and IPC
 
-- [ ] Define a versioned, bounded, typed client/service protocol.
+- [x] Define versioned, bounded, typed client/service request and response messages.
+- [x] Add four-byte length-prefixed JSON framing with a strict 64 KiB message limit.
+- [x] Reject unknown fields, unsupported protocol versions, zero request IDs, and malformed gateway IDs.
+- [x] Map internal service states to constrained public states without confusing Verifying and Protected.
+- [ ] Implement a Windows named-pipe transport with restrictive security descriptors.
+- [ ] Authenticate and authorize the connecting Windows caller.
 - [ ] Implement a Windows service with least privilege and explicit service recovery.
-- [ ] Restrict IPC access with Windows security descriptors and authenticate caller identity.
 - [ ] Keep all privileged network changes inside the service.
 - [ ] Add safe install, uninstall, repair, and emergency recovery paths.
 
