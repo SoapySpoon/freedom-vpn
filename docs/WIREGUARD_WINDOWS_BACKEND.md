@@ -23,10 +23,12 @@ service through its command-line interface. It also documents a protected
 configuration form with a .conf.dpapi extension, where configuration bytes
 are protected with Windows DPAPI and associated with the tunnel name.
 
-These are documented integration capabilities, not yet implemented by
-FREEDOM VPN. The exact command-line behavior, service account, DPAPI scope,
-configuration permissions, status reporting, and uninstall behavior must be
-verified against a pinned release before integration.
+These are documented integration capabilities. The repository now contains a
+narrow Windows DPAPI wrapper that uses CurrentUser scope and the tunnel name as
+the DPAPI description, matching the documented WireGuard format. It has not
+yet been tested for interoperability with a pinned WireGuard release. The
+exact command-line behavior, service account, configuration permissions,
+status reporting, and uninstall behavior must be verified before integration.
 
 ## Integration requirements
 
@@ -39,8 +41,10 @@ verified against a pinned release before integration.
    variables, logs, or desktop-to-service IPC.
 5. Do not leave plaintext tunnel configuration in temporary directories.
 6. Protect configuration files and directories with restrictive Windows ACLs.
-7. Select and document the DPAPI protection scope based on the actual service
-   identity; do not assume user scope and machine scope are interchangeable.
+7. Run the configuration-encryption operation as Local System so its DPAPI
+   CurrentUser scope matches the official WireGuard tunnel service identity.
+   Do not substitute machine scope: the wrapper deliberately does not set
+   CRYPTPROTECT_LOCAL_MACHINE.
 8. Do not enable arbitrary PreUp, PostUp, PreDown, or PostDown command
    execution from untrusted configuration.
 9. Treat a successful service start or WireGuard handshake as insufficient
@@ -63,6 +67,7 @@ policy and verify it with fault-injection tests.
 
 ## Current status
 
-Evaluation only. FREEDOM VPN does not yet invoke wireguard.exe, install a
-WireGuard tunnel service, generate .conf.dpapi files, or enforce a Windows
-kill switch.
+Backend evaluation and a DPAPI compatibility wrapper are implemented, but
+interoperability with the official WireGuard binary is not yet tested. FREEDOM
+VPN does not yet invoke wireguard.exe, install a WireGuard tunnel service,
+create ACL-protected configuration storage, or enforce a Windows kill switch.
