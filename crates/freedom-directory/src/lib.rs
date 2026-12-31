@@ -3,9 +3,9 @@
 //! Verification for signed gateway-directory snapshots.
 //!
 //! The caller supplies the trusted Ed25519 root public key and the minimum
-//! accepted sequence number. Trust-root provisioning and durable rollback
-//! state are deliberately outside this crate and must be implemented by
-//! the application using protected, authenticated storage.
+//! accepted sequence number. The Windows runtime integrates this verifier
+//! with a protected monotonic sequence store; trust-root provisioning remains
+//! part of the signed application release process.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -364,9 +364,24 @@ mod tests {
     }
 
     #[test]
+    fn verified_directory_builds_gateway_specific_dns_configuration() {
+        let key = SigningKey::from_bytes(&[7_u8; 32]);
+        let envelope = signed_envelope(PAYLOAD, &key);
+        let verified = VerifiedDirectory::verify(
+            &envelope,
+            key.verifying_key().as_bytes(),
+            1500,
+            1,
+        ).expect("valid signed directory");
+        let config = verified.client_config("gateway-test").expect("gateway config");
+        assert_eq!(config.dns_servers, vec!["10.8.0.1", "fd00:8::1"]);
+        assert_eq!(config.default_gateway, "gateway-test");
+    }
+
+    #[test]
     fn rejects_empty_gateway_list() {
         let key = root_key();
-        let payload = r#"{"schema_version":2,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
+        let payload = r#"{"schema_version":3,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
         let envelope = signed_envelope(&payload, &key);
         assert_eq!(
             VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
