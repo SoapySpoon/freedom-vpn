@@ -105,10 +105,14 @@ def validate_registry(value: Any, args: argparse.Namespace) -> dict[str, Any]:
             ipv6 = ipaddress.ip_interface(peer["ipv6"])
         except (TypeError, ValueError) as error:
             raise PeerCtlError("peer registry contains an invalid IP address") from error
-        if ipv4.version != 4 or ipv4.network.prefixlen != 32 or ipv4.ip not in ipv4_network or ipv4.ip == server_ipv4:
-            raise PeerCtlError("peer registry IPv4 address is outside the client subnet")
-        if ipv6.version != 6 or ipv6.network.prefixlen != 128 or ipv6.ip not in ipv6_network or ipv6.ip == server_ipv6:
-            raise PeerCtlError("peer registry IPv6 address is outside the client prefix")
+        if (ipv4.version != 4 or ipv4.network.prefixlen != 32 or ipv4.ip not in ipv4_network
+                or ipv4.ip in {ipv4_network.network_address, ipv4_network.broadcast_address, server_ipv4}
+                or ipv4.ip.is_unspecified or ipv4.ip.is_multicast or ipv4.ip.is_loopback):
+            raise PeerCtlError("peer registry IPv4 address is outside the usable client subnet")
+        if (ipv6.version != 6 or ipv6.network.prefixlen != 128 or ipv6.ip not in ipv6_network
+                or ipv6.ip in {ipv6_network.network_address, server_ipv6}
+                or ipv6.ip.is_unspecified or ipv6.ip.is_multicast or ipv6.ip.is_loopback):
+            raise PeerCtlError("peer registry IPv6 address is outside the usable client prefix")
         for address in (ipv4, ipv6):
             canonical = str(address)
             if canonical in seen_addresses:
@@ -122,6 +126,9 @@ def load_registry(path: Path, args: argparse.Namespace) -> dict[str, Any]:
         raise PeerCtlError("peer registry path cannot be a symbolic link")
     if not path.exists():
         return {"schema_version": SCHEMA_VERSION, "peers": []}
+    parent_mode = stat.S_IMODE(path.parent.stat().st_mode)
+    if parent_mode & 0o077:
+        raise PeerCtlError("peer registry directory permissions must deny group and other access")
     metadata = path.stat()
     if metadata.st_size > MAX_REGISTRY_BYTES:
         raise PeerCtlError("peer registry exceeds the size limit")
