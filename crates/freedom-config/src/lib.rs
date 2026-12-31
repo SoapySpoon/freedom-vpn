@@ -159,7 +159,7 @@ fn validate_public_key(value: &str) -> bool {
 
 fn validate_dns_server(value: &str) -> Option<IpAddr> {
     let address: IpAddr = value.parse().ok()?;
-    if address.is_unspecified() || address.is_multicast() {
+    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
         return None;
     }
     Some(address)
@@ -242,6 +242,15 @@ mod tests {
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::InvalidIdentifier("../gateway".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_loopback_dns_server() {
+        let input = VALID.replace("1.1.1.1", "127.0.0.1");
+        assert_eq!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::InvalidDnsServer("127.0.0.1".into()))
         );
     }
 
