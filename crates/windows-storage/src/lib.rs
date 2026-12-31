@@ -8,7 +8,9 @@
 //! this crate. The caller must run as Local System for DPAPI compatibility
 //! with the official WireGuard tunnel service.
 
-use freedom_windows_dpapi::{protect_for_wireguard, unprotect_for_wireguard, DpapiError, MAX_ENCRYPTED_BYTES};
+use freedom_windows_dpapi::DpapiError;
+#[cfg(windows)]
+use freedom_windows_dpapi::{protect_for_wireguard, unprotect_for_wireguard, MAX_ENCRYPTED_BYTES};
 use freedom_wireguard_config::WireGuardConfig;
 use freedom_secrets::{PrivateKey, PrivateKeyError};
 use std::fmt;
