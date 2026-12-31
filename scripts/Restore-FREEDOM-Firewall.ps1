@@ -56,7 +56,16 @@ Move-Item -LiteralPath $tmp -Destination $statePath -Force
 
 $ruleNames = @('FREEDOM-Tunnel-Allow', 'FREEDOM-WireGuard-Endpoint', 'FREEDOM-DHCPv4', 'FREEDOM-DHCPv6', 'FREEDOM-NDP')
 foreach ($name in $ruleNames) {
-    Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue
+    $existing = Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue
+    if ($null -ne $existing) {
+        Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction Stop
+    }
+}
+foreach ($name in $ruleNames) {
+    $remaining = Get-NetFirewallRule -PolicyStore ActiveStore -Name $name -ErrorAction SilentlyContinue
+    if ($null -ne $remaining) {
+        throw "FREEDOM firewall rule $name could not be removed; outbound blocking remains active."
+    }
 }
 
 foreach ($profile in $state.Profiles) {
