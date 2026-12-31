@@ -7,7 +7,8 @@
 //! execute returned commands and only report completion after independently
 //! verifying each operating-system operation.
 
-use freedom_config::{ClientConfig, ConfigError, Gateway};
+use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
+use freedom_directory::VerifiedDirectory;
 use freedom_protocol::{
     ClientCommand, ClientFrame, FrameError, ReportedState, RejectionCode, ServerFrame,
     ServerResponse, PROTOCOL_VERSION,
@@ -58,6 +59,24 @@ impl ServiceOrchestrator {
             config,
             lifecycle: ServiceLifecycle::new(),
         })
+    }
+
+    /// Build the client configuration from a cryptographically verified
+    /// directory. DNS servers remain a separate local policy input and are
+    /// validated by the shared configuration validator.
+    pub fn from_verified_directory(
+        directory: &VerifiedDirectory,
+        default_gateway: String,
+        dns_servers: Vec<String>,
+    ) -> Result<Self, OrchestratorError> {
+        let config = ClientConfig {
+            schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
+            default_gateway,
+            dns_mode: DnsMode::TunnelOnly,
+            dns_servers,
+            gateways: directory.gateways().to_vec(),
+        };
+        Self::new(config)
     }
 
     pub fn state(&self) -> ServiceState {
