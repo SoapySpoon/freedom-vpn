@@ -40,6 +40,9 @@
           net.ipv4.conf.all.rp_filter=0
       notify: Apply sysctl
 
+    - name: Apply forwarding settings before starting network services
+      ansible.builtin.meta: flush_handlers
+
     - name: Create WireGuard configuration directory
       ansible.builtin.file:
         path: /etc/wireguard
