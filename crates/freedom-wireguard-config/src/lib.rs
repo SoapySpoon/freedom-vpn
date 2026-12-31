@@ -13,7 +13,6 @@ use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
 use std::collections::HashSet;
 use std::fmt;
-use std::net::IpAddr;
 use zeroize::Zeroizing;
 
 pub const DEFAULT_MTU: u16 = 1420;
@@ -27,13 +26,11 @@ const PERSISTENT_KEEPALIVE_SECS: u16 = 25;
 pub enum WireGuardConfigError {
     InvalidClientConfiguration(ConfigError),
     GatewayNotFound,
-    NoDnsServers,
     InvalidInterfaceAddress(String),
     DuplicateInterfaceAddress(String),
     TooManyInterfaceAddresses,
     MissingIpv4Address,
     MissingIpv6Address,
-    InvalidDnsServer(String),
     InvalidMtu(u16),
 }
 
@@ -75,9 +72,6 @@ pub fn generate(
         .find(|gateway| gateway.id == gateway_id)
         .ok_or(WireGuardConfigError::GatewayNotFound)?;
 
-    if client.dns_servers.is_empty() {
-        return Err(WireGuardConfigError::NoDnsServers);
-    }
     if !(MINIMUM_MTU..=MAXIMUM_MTU).contains(&mtu) {
         return Err(WireGuardConfigError::InvalidMtu(mtu));
     }
@@ -88,12 +82,6 @@ pub fn generate(
     }
     if !has_ipv6 {
         return Err(WireGuardConfigError::MissingIpv6Address);
-    }
-
-    for server in &client.dns_servers {
-        if validate_dns_server(server).is_none() {
-            return Err(WireGuardConfigError::InvalidDnsServer(server.clone()));
-        }
     }
 
     let text = private_key.with_bytes(|bytes| {
@@ -176,29 +164,25 @@ fn validate_interface_addresses(
     Ok((has_ipv4, has_ipv6))
 }
 
-fn validate_dns_server(server: &str) -> Option<IpAddr> {
-    let address: IpAddr = server.parse().ok()?;
-    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
-        return None;
-    }
-    Some(address)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use freedom_config::ClientConfig;
 
     const VALID_CONFIG: &str = r#"{
-        "schema_version": 1,
+        "schema_version": 2,
         "default_gateway": "gateway-east",
         "dns_mode": "tunnel_only",
-        "dns_servers": ["1.1.1.1", "2606:4700:4700::1111"],
+        "dns_servers": ["10.8.0.1", "fd00:8::1"],
         "gateways": [{
             "id": "gateway-east",
             "name": "Example gateway",
             "endpoint": "198.51.100.20:51820",
-            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+            "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+            "client_ipv4_network": "10.8.0.0/24",
+            "client_ipv6_prefix": "fd00:8::/64",
+            "server_ipv4_address": "10.8.0.1",
+            "server_ipv6_address": "fd00:8::1"
         }]
     }"#;
 
@@ -228,7 +212,7 @@ mod tests {
 
         assert!(text.contains("[Interface]"));
         assert!(text.contains("Address = 10.8.0.2/32, fd00:8::2/128"));
-        assert!(text.contains("DNS = 1.1.1.1, 2606:4700:4700::1111"));
+        assert!(text.contains("DNS = 10.8.0.1, fd00:8::1"));
         assert!(text.contains("AllowedIPs = 0.0.0.0/0, ::/0"));
         assert!(text.contains("Endpoint = 198.51.100.20:51820"));
         assert!(text.contains("PersistentKeepalive = 25"));
@@ -286,23 +270,6 @@ mod tests {
             generate(&config(), "gateway-east", &private_key(), &duplicate, DEFAULT_MTU),
             Err(WireGuardConfigError::DuplicateInterfaceAddress(_))
         ));
-    }
-
-    #[test]
-    fn rejects_loopback_dns_resolver() {
-        let input = VALID_CONFIG.replace("1.1.1.1", "127.0.0.1");
-        let client = ClientConfig::parse(&input).unwrap();
-        assert_eq!(
-            generate(
-                &client,
-                "gateway-east",
-                &private_key(),
-                &addresses(),
-                DEFAULT_MTU
-            )
-            .unwrap_err(),
-            WireGuardConfigError::InvalidDnsServer("127.0.0.1".into())
-        );
     }
 
     #[test]
