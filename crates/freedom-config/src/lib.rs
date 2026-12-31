@@ -133,6 +133,11 @@ impl ClientConfig {
                 Ok(IpNet::V6(network)) if network.to_string() == gateway.client_ipv6_prefix => network,
                 _ => return Err(ConfigError::InvalidClientSubnet(gateway.id.clone())),
             };
+            if !(16..=30).contains(&ipv4_network.prefix_len())
+                || !(48..=120).contains(&ipv6_network.prefix_len())
+            {
+                return Err(ConfigError::InvalidClientSubnet(gateway.id.clone()));
+            }
             let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
                 .map_err(|_| ConfigError::InvalidServerAddress(gateway.id.clone()))?;
             let server_ipv6: Ipv6Addr = gateway.server_ipv6_address.parse()
