@@ -242,6 +242,7 @@ mod imp {
         let icacls = system_root.join("System32").join("icacls.exe");
         let output = Command::new(icacls)
             .arg(path)
+            .arg("/reset")
             .arg("/inheritance:r")
             .arg("/grant:r")
             .arg(SYSTEM_SID)
