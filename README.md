@@ -37,6 +37,7 @@ Implemented:
 - Strict versioned client configuration parser and semantic validation.
 - Ed25519-signed gateway-directory verification, protected sequence persistence, and offline signing/public-key derivation tools.
 - Signed client provisioning leases bound to a locally held public key and gateway-assigned IPv4/IPv6 addresses.
+- Linux gateway agent with signed, short-lived peer commands, per-gateway replay protection, and idempotent peer updates.
 - Ansible template for self-hosted WireGuard gateway, nftables, Unbound, and peer synchronization (not deployed or tested).
 - Windows Local System service host and bounded local named-pipe IPC transport; connection requests are deliberately rejected until provisioning is configured.
 - Ed25519 signed-directory verification against a caller-supplied trust root, including signature, expiry, schema, gateway, and sequence checks.
@@ -70,4 +71,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 ```
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/DIRECTORY_OPERATIONS.md](docs/DIRECTORY_OPERATIONS.md), [docs/WINDOWS_SERVICE.md](docs/WINDOWS_SERVICE.md), [docs/CLIENT_PROVISIONING.md](docs/CLIENT_PROVISIONING.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/GATEWAY_DIRECTORY.md](docs/GATEWAY_DIRECTORY.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), [docs/SECRET_HANDLING.md](docs/SECRET_HANDLING.md), [docs/WIREGUARD_WINDOWS_BACKEND.md](docs/WIREGUARD_WINDOWS_BACKEND.md), [docs/WINDOWS_DPAPI.md](docs/WINDOWS_DPAPI.md), [docs/WIREGUARD_CONFIG.md](docs/WIREGUARD_CONFIG.md), [docs/PERSISTENT_FIREWALL_GUARD.md](docs/PERSISTENT_FIREWALL_GUARD.md), [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md), [docs/DIRECTORY_OPERATIONS.md](docs/DIRECTORY_OPERATIONS.md), [docs/WINDOWS_SERVICE.md](docs/WINDOWS_SERVICE.md), [docs/CLIENT_PROVISIONING.md](docs/CLIENT_PROVISIONING.md), [docs/GATEWAY_AGENT.md](docs/GATEWAY_AGENT.md), [docs/FUNDING.md](docs/FUNDING.md), [docs/PRIVACY.md](docs/PRIVACY.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
