@@ -2,11 +2,11 @@
 
 ## Schema
 
-Directory schema version 2 contains:
+Directory schema version 3 contains:
 - A monotonically increasing sequence number.
 - Issue and expiry Unix timestamps.
-- A list of gateway IDs, IP-literal endpoints, and WireGuard public keys.
-- A validated list of DNS resolver IP addresses.
+- Gateway IDs, IP-literal endpoints, and WireGuard public keys.
+- Each gateway's canonical IPv4/IPv6 client networks and its own IPv4/IPv6 DNS server addresses.
 
 The client verifier checks the Ed25519 signature over a domain separator and
 the exact original payload bytes, then validates the schema, timestamps,
@@ -45,13 +45,16 @@ reachable through the corresponding VPN tunnel.
   "sequence": 1,
   "issued_at": 1800000000,
   "expires_at": 1800600000,
-  "dns_servers": ["10.8.0.1", "fd00:8::1"],
   "gateways": [
     {
       "id": "gateway-example",
       "name": "Example gateway",
       "endpoint": "198.51.100.10:51820",
-      "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+      "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "client_ipv4_network": "10.8.0.0/24",
+      "client_ipv6_prefix": "fd00:8::/64",
+      "server_ipv4_address": "10.8.0.1",
+      "server_ipv6_address": "fd00:8::1"
     }
   ]
 }
