@@ -103,17 +103,22 @@ impl ServiceLifecycle {
         Ok(plan)
     }
 
-    pub fn begin_blocking(&mut self) -> Result<ServicePlan, TransitionError> {
+    pub fn begin_blocking(&mut self) -> Result<(), TransitionError> {
         match self.state {
             ServiceState::Starting | ServiceState::Verifying | ServiceState::RunningProtected => {
                 self.state = ServiceState::Blocking;
-                Ok(failure_plan())
+                Ok(())
             }
             current => Err(TransitionError::InvalidTransition {
                 from: current,
                 to: ServiceState::Blocking,
             }),
         }
+    }
+
+    pub fn begin_failure(&mut self) -> Result<ServicePlan, TransitionError> {
+        self.begin_blocking()?;
+        Ok(failure_plan())
     }
 
     pub fn finish_disconnect(&mut self) -> Result<(), TransitionError> {
@@ -325,7 +330,7 @@ mod tests {
         lifecycle.begin_verification().unwrap();
         lifecycle.complete_verification(&passing_checks()).unwrap();
 
-        let plan = lifecycle.begin_blocking().unwrap();
+        let plan = lifecycle.begin_failure().unwrap();
         assert_eq!(lifecycle.state(), ServiceState::Blocking);
         assert_eq!(plan.actions[0], ServiceAction::KeepTrafficBlocked);
         lifecycle.finish_failure().unwrap();
