@@ -38,7 +38,8 @@ be described as production-ready solely because unit tests pass.
 - [ ] Authenticate and authorize the connecting Windows caller.
 - [ ] Implement a Windows service with least privilege and explicit service recovery.
 - [ ] Keep all privileged network changes inside the service.
-- [ ] Add safe install, uninstall, repair, and emergency recovery paths.
+- [x] Add a standalone emergency firewall recovery script.
+- [ ] Add safe FREEDOM service install, uninstall, repair, and recovery paths.
 
 ## Milestone 3 — WireGuard and network enforcement
 
@@ -51,7 +52,8 @@ be described as production-ready solely because unit tests pass.
 - [ ] Select and pin a maintained WireGuard Windows implementation after licensing and update review.
 - [ ] Generate and store client private keys locally using Windows-protected storage.
 - [ ] Establish and monitor authenticated WireGuard peers.
-- [ ] Implement firewall policy before tunnel startup; verify persistence across service failures and reboot.
+- [x] Add persistent Windows Firewall outbound-block implementation, tunnel endpoint/interface exceptions, profile snapshot/restore, and emergency recovery script.
+- [ ] Verify the firewall guard and WireGuard WFP interaction on real Windows systems, including service crashes and reboot.
 - [ ] Implement routes, DNS handling, IPv4 and IPv6 leak prevention, and MTU handling.
 - [ ] Test sleep/resume, network changes, endpoint failure, crashes, uninstall, and recovery.
 
