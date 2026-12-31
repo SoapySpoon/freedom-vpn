@@ -159,10 +159,50 @@ impl TunnelManager {
             .write_wireguard_config(DEFAULT_TUNNEL_NAME, &config)
         {
             Ok(path) => path,
+            Err(StoreError::ConfigAlreadyExists) => {
+                // Reuse a previously installed tunnel only if its active
+                // peer, full-tunnel routes, and handshake match this request.
+                if let Ok(handshake) = self.cli.verify_full_tunnel(
+                    DEFAULT_TUNNEL_NAME,
+                    &gateway.public_key,
+                    unix_time_now()?,
+                    DEFAULT_MAX_HANDSHAKE_AGE_SECS,
+                ) {
+                    if let Err(error) = self
+                        .firewall
+                        .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)
+                    {
+                        if self.cleanup_failed_start().is_err() {
+                            return Err(RuntimeError::CleanupFailed);
+                        }
+                        return Err(RuntimeError::Firewall(error));
+                    }
+                    if let Err(error) = self.firewall.verify() {
+                        if self.cleanup_failed_start().is_err() {
+                            return Err(RuntimeError::CleanupFailed);
+                        }
+                        return Err(RuntimeError::Firewall(error));
+                    }
+                    return Ok(TunnelHandle {
+                        tunnel_name: DEFAULT_TUNNEL_NAME.to_owned(),
+                        gateway_id: gateway.id.clone(),
+                        handshake,
+                    });
+                }
+
+                // A stale or mismatched tunnel must be stopped before its
+                // protected config is replaced. The outbound block remains
+                // active throughout this gateway-switch operation.
+                self.cli
+                    .uninstall_tunnel_service(DEFAULT_TUNNEL_NAME)
+                    .map_err(|_| RuntimeError::CleanupFailed)?;
+                self.store.remove_config(DEFAULT_TUNNEL_NAME)?;
+                self.store
+                    .write_wireguard_config(DEFAULT_TUNNEL_NAME, &config)?
+            }
             Err(error) => {
-                // The encrypted config may already belong to an existing
-                // tunnel. Keep the outbound block until service state is
-                // unambiguously recovered.
+                // Do not restore the original firewall policy while service
+                // state may be ambiguous.
                 return Err(RuntimeError::Storage(error));
             }
         };
