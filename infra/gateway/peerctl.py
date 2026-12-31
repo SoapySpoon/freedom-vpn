@@ -22,6 +22,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 MAX_REGISTRY_BYTES = 1024 * 1024
+MAX_PEERS = 4096
 INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
 
@@ -50,6 +51,8 @@ def parse_client_addresses(args: argparse.Namespace) -> tuple[str, str]:
     except ValueError as error:
         raise PeerCtlError("invalid client address or gateway subnet") from error
 
+    if ipv4_network.version != 4 or ipv6_network.version != 6 or server_ipv4.version != 4 or server_ipv6.version != 6:
+        raise PeerCtlError("gateway subnet address families are invalid")
     if ipv4.version != 4 or ipv4 not in ipv4_network or ipv4 in {
         ipv4_network.network_address,
         ipv4_network.broadcast_address,
@@ -68,27 +71,45 @@ def parse_client_addresses(args: argparse.Namespace) -> tuple[str, str]:
     return f"{ipv4}/32", f"{ipv6}/128"
 
 
-def validate_registry(value: Any) -> dict[str, Any]:
+def validate_registry(value: Any, args: argparse.Namespace) -> dict[str, Any]:
     if not isinstance(value, dict) or set(value) != {"schema_version", "peers"}:
         raise PeerCtlError("peer registry has an invalid shape")
     if value["schema_version"] != SCHEMA_VERSION or not isinstance(value["peers"], list):
         raise PeerCtlError("unsupported peer registry schema")
+    if len(value["peers"]) > MAX_PEERS:
+        raise PeerCtlError("peer registry exceeds the maximum peer count")
+
+    try:
+        ipv4_network = ipaddress.ip_network(args.ipv4_network, strict=True)
+        ipv6_network = ipaddress.ip_network(args.ipv6_network, strict=True)
+        server_ipv4 = ipaddress.ip_address(args.server_ipv4)
+        server_ipv6 = ipaddress.ip_address(args.server_ipv6)
+    except ValueError as error:
+        raise PeerCtlError("gateway subnet configuration is invalid") from error
+    if ipv4_network.version != 4 or ipv6_network.version != 6:
+        raise PeerCtlError("gateway subnet address families are invalid")
 
     seen_keys: set[str] = set()
     seen_addresses: set[str] = set()
     for peer in value["peers"]:
         if not isinstance(peer, dict) or set(peer) != {"public_key", "ipv4", "ipv6", "status"}:
             raise PeerCtlError("peer registry entry has an invalid shape")
+        if not isinstance(peer["status"], str) or peer["status"] not in {"active", "revoked"}:
+            raise PeerCtlError("peer registry contains an invalid peer status")
         key = parse_public_key(peer["public_key"])
         if key in seen_keys:
             raise PeerCtlError("peer registry contains duplicate public keys")
         seen_keys.add(key)
-        if peer["status"] not in {"active", "revoked"}:
-            raise PeerCtlError("peer registry contains an invalid peer status")
-        for field, version in (("ipv4", 4), ("ipv6", 6)):
-            address = ipaddress.ip_interface(peer[field])
-            if address.version != version or address.network.prefixlen != (32 if version == 4 else 128):
-                raise PeerCtlError("peer registry address must be a host route")
+        try:
+            ipv4 = ipaddress.ip_interface(peer["ipv4"])
+            ipv6 = ipaddress.ip_interface(peer["ipv6"])
+        except (TypeError, ValueError) as error:
+            raise PeerCtlError("peer registry contains an invalid IP address") from error
+        if ipv4.version != 4 or ipv4.network.prefixlen != 32 or ipv4.ip not in ipv4_network or ipv4.ip == server_ipv4:
+            raise PeerCtlError("peer registry IPv4 address is outside the client subnet")
+        if ipv6.version != 6 or ipv6.network.prefixlen != 128 or ipv6.ip not in ipv6_network or ipv6.ip == server_ipv6:
+            raise PeerCtlError("peer registry IPv6 address is outside the client prefix")
+        for address in (ipv4, ipv6):
             canonical = str(address)
             if canonical in seen_addresses:
                 raise PeerCtlError("peer registry contains duplicate client addresses")
@@ -96,7 +117,9 @@ def validate_registry(value: Any) -> dict[str, Any]:
     return value
 
 
-def load_registry(path: Path) -> dict[str, Any]:
+def load_registry(path: Path, args: argparse.Namespace) -> dict[str, Any]:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise PeerCtlError("peer registry path cannot be a symbolic link")
     if not path.exists():
         return {"schema_version": SCHEMA_VERSION, "peers": []}
     metadata = path.stat()
@@ -108,7 +131,7 @@ def load_registry(path: Path) -> dict[str, Any]:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise PeerCtlError("peer registry cannot be read or parsed") from error
-    return validate_registry(value)
+    return validate_registry(value, args)
 
 
 def save_registry(path: Path, registry: dict[str, Any]) -> None:
@@ -253,7 +276,7 @@ def main() -> int:
     args = build_parser().parse_args()
     if not INTERFACE_RE.fullmatch(args.interface):
         raise PeerCtlError("invalid WireGuard interface name")
-    registry = load_registry(args.registry)
+    registry = load_registry(args.registry, args)
 
     if args.command == "list":
         for peer in registry["peers"]:
@@ -275,6 +298,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except PeerCtlError as error:
+    except (PeerCtlError, OSError, ValueError) as error:
         print(f"freedom-peerctl: {error}", file=sys.stderr)
         raise SystemExit(1)
