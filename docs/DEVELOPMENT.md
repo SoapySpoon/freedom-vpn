@@ -50,7 +50,8 @@ be described as production-ready solely because unit tests pass.
 - [ ] Verify DPAPI blob interoperability against a pinned official WireGuard Windows release.
 - [x] Add an unverified Windows runtime path that invokes the official WireGuard CLI, installs/uninstalls a tunnel service, and checks the expected peer's recent handshake.
 - [ ] Select and pin a maintained WireGuard Windows implementation after licensing and update review.
-- [ ] Generate and store client private keys locally using Windows-protected storage.
+- [x] Generate client keypairs using the official wg.exe tool and hold private keys in zeroizing wrappers.
+- [ ] Integrate DPAPI configuration storage into the FREEDOM service and complete key provisioning, rotation, and revocation.
 - [ ] Establish and monitor authenticated WireGuard peers.
 - [x] Add persistent Windows Firewall outbound-block implementation, tunnel endpoint/interface exceptions, profile snapshot/restore, and emergency recovery script.
 - [ ] Verify the firewall guard and WireGuard WFP interaction on real Windows systems, including service crashes and reboot.
