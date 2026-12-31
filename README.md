@@ -38,7 +38,8 @@ Implemented:
 - Typed IPC request/response types, bounded JSON framing, state mapping, and constrained service-command dispatch.
 - In-memory private-key wrapper with redacted Debug output and zeroization on drop.
 - Windows storage primitive that applies a protected SYSTEM/Administrators DACL and stores generated DPAPI-encrypted WireGuard configuration blobs only.
-- Windows runtime code that invokes the official WireGuard CLI to install/remove tunnel services and checks recent handshakes against the expected peer key (not yet run on Windows).
+- Windows runtime code that invokes the official WireGuard CLI, verifies the single-peer IPv4/IPv6 full-tunnel routes, and checks a recent handshake against the expected peer key (not yet run on Windows).
+- Generated configuration is designed to activate WireGuard for Windows' native WFP kill switch while the tunnel service is running; independent crash-safe firewall protection is still missing.
 - Dependency update configuration and cargo-deny policy checks in CI.
 - Documentation of configuration, gateway trust, IPC, and secret-handling boundaries.
 
