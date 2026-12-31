@@ -29,7 +29,7 @@ function Get-ActiveProfiles {
 function Read-State {
     if (-not (Test-Path -LiteralPath $StatePath -PathType Leaf)) { throw 'FREEDOM firewall state is missing.' }
     $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
-    if ($null -eq $state.Profiles -or $state.Profiles.Count -ne 3) { throw 'FREEDOM firewall state is invalid.' }
+    if ($state.SchemaVersion -ne 1 -or $null -eq $state.Profiles -or $state.Profiles.Count -ne 3) { throw 'FREEDOM firewall state is invalid.' }
     if ($state.Mode -ne 'Active' -and $state.Mode -ne 'RestorePending') { throw 'FREEDOM firewall state mode is invalid.' }
     return $state
 }
@@ -109,6 +109,7 @@ switch ($Action) {
         } else {
             $profiles = Get-ActiveProfiles
             $state = [pscustomobject]@{
+                SchemaVersion = 1
                 Mode = 'Active'
                 Profiles = @(
                     $profiles | ForEach-Object {
