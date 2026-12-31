@@ -398,7 +398,7 @@ mod tests {
         );
         assert_eq!(
             tunnel_name_from_config_path(Path::new(r"C:\ProgramData\FREEDOM\..\evil.conf.dpapi")),
-            Err(WireGuardError::InvalidTunnelName)
+            Err(WireGuardError::InvalidConfigPath)
         );
         assert_eq!(
             tunnel_name_from_config_path(Path::new("freedom.conf.dpapi")),
