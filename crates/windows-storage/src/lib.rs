@@ -51,6 +51,18 @@ impl From<DpapiError> for StoreError {
     }
 }
 
+fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
+    if name.is_empty()
+        || name.len() > freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(StoreError::InvalidTunnelName);
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -215,17 +227,6 @@ mod imp {
         }
     }
 
-    fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
-        if name.is_empty()
-            || name.len() > freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
-            return Err(StoreError::InvalidTunnelName);
-        }
-        Ok(())
-    }
 }
 
 #[cfg(windows)]
@@ -263,17 +264,15 @@ mod tests {
 
     #[test]
     fn tunnel_names_are_safe_file_name_components() {
-        assert!(valid_name_for_test("freedom-1"));
-        assert!(!valid_name_for_test("../freedom"));
-        assert!(!valid_name_for_test(""));
-    }
-
-    fn valid_name_for_test(name: &str) -> bool {
-        !name.is_empty()
-            && name.len() <= freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        assert!(validate_tunnel_name("freedom-1").is_ok());
+        assert_eq!(
+            validate_tunnel_name("../freedom"),
+            Err(StoreError::InvalidTunnelName)
+        );
+        assert_eq!(
+            validate_tunnel_name(""),
+            Err(StoreError::InvalidTunnelName)
+        );
     }
 
     #[cfg(not(windows))]
