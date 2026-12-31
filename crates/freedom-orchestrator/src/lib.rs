@@ -36,10 +36,47 @@ pub enum OrchestratorError {
     InvalidTransition(TransitionError),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestSession {
+    last_request_id: u64,
+}
+
+impl Default for RequestSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RequestSession {
+    pub const fn new() -> Self {
+        Self { last_request_id: 0 }
+    }
+
+    /// Enforce strictly increasing request IDs within one IPC connection.
+    /// A new session must be created for each authenticated pipe connection.
+    pub fn dispatch(
+        &mut self,
+        orchestrator: &mut ServiceOrchestrator,
+        frame: &ClientFrame,
+    ) -> Result<DispatchOutcome, DispatchError> {
+        frame.validate().map_err(DispatchError::InvalidFrame)?;
+        if frame.request_id <= self.last_request_id {
+            return Err(DispatchError::ReplayedRequestId {
+                previous: self.last_request_id,
+                received: frame.request_id,
+            });
+        }
+        let outcome = orchestrator.dispatch(frame)?;
+        self.last_request_id = frame.request_id;
+        Ok(outcome)
+    }
+}
+
 #[derive(Debug)]
 pub enum DispatchError {
     InvalidFrame(FrameError),
     InvalidTransition(TransitionError),
+    ReplayedRequestId { previous: u64, received: u64 },
 }
 
 pub struct ServiceOrchestrator {
