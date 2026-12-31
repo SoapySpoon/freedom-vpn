@@ -55,15 +55,26 @@ status reporting, and uninstall behavior must be verified before integration.
 
 ## Kill-switch policy
 
-A full-tunnel WireGuard configuration is not, by itself, proof of a kill
-switch. The implementation must ensure that firewall restrictions are
-installed before tunnel startup, that the gateway endpoint remains reachable
-through a narrowly scoped exception, and that non-tunnel traffic stays
-blocked during tunnel failure and service shutdown.
+WireGuard for Windows documents a native WFP kill switch when a tunnel has
+exactly one peer with an AllowedIPs /0 route and normal route-table behavior.
+The generated FREEDOM configuration has exactly one peer, includes both
+0.0.0.0/0 and ::/0, and does not set Table = off. The runtime checks the
+active peer's AllowedIPs using wg.exe before accepting the tunnel as ready.
 
-Do not rely on a UI checkbox or an undocumented assumption about backend
-firewall behavior. Inspect the actual Windows Filtering Platform / firewall
-policy and verify it with fault-injection tests.
+The native rules allow WireGuard tunnel traffic, configured DNS servers,
+loopback, DHCP, and IPv6 NDP while blocking other traffic. This is a strong
+starting point and avoids reimplementing WireGuard's packet-filter policy.
+
+However, the current WireGuard implementation uses a dynamic WFP session.
+The WFP session is closed when the tunnel service exits, which removes those
+filters. Therefore the native kill switch alone does not prove fail-closed
+behavior across a tunnel-service crash. A separate persistent FREEDOM guard,
+service-recovery strategy, and emergency recovery procedure are still
+required before production claims.
+
+Do not rely only on a successful handshake. Verify the active AllowedIPs,
+the WFP filters, DNS behavior, routes, IPv4/IPv6 behavior, and service-crash
+handling on real Windows systems.
 
 ## Current status
 
