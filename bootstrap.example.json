@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "control_plane_url": "https://control.example.invalid",
+  "directory_root_public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+  "provisioning_public_key": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+  "default_gateway": "gateway-example",
+  "mtu": 1420
+}
