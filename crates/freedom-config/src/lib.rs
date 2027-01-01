@@ -17,6 +17,115 @@ pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 pub const MAX_GATEWAYS: usize = 256;
 pub const MAX_DNS_SERVERS: usize = 8;
 
+pub const CURRENT_BOOTSTRAP_SCHEMA_VERSION: u32 = 1;
+pub const MAX_BOOTSTRAP_BYTES: usize = 8 * 1024;
+pub const DEFAULT_TUNNEL_MTU: u16 = 1420;
+
+/// Deployment-specific, non-secret trust configuration installed by the
+/// signed installer or administrator. The public keys are trust anchors:
+/// changing them changes which control plane and gateway directory are trusted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapConfig {
+    schema_version: u32,
+    control_plane_url: String,
+    directory_root_public_key: String,
+    provisioning_public_key: String,
+    default_gateway: String,
+    mtu: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BootstrapConfigError {
+    Json(String),
+    ConfigTooLarge,
+    UnsupportedSchemaVersion(u32),
+    InvalidControlPlaneUrl,
+    InvalidDirectoryRootKey,
+    InvalidProvisioningKey,
+    InvalidGatewayId,
+    InvalidMtu,
+}
+
+impl BootstrapConfig {
+    pub fn parse(input: &str) -> Result<Self, BootstrapConfigError> {
+        if input.len() > MAX_BOOTSTRAP_BYTES {
+            return Err(BootstrapConfigError::ConfigTooLarge);
+        }
+        let config: Self = serde_json::from_str(input)
+            .map_err(|error| BootstrapConfigError::Json(error.to_string()))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<(), BootstrapConfigError> {
+        if self.schema_version != CURRENT_BOOTSTRAP_SCHEMA_VERSION {
+            return Err(BootstrapConfigError::UnsupportedSchemaVersion(self.schema_version));
+        }
+        let url = url::Url::parse(&self.control_plane_url)
+            .map_err(|_| BootstrapConfigError::InvalidControlPlaneUrl)?;
+        if url.scheme() != "https"
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(BootstrapConfigError::InvalidControlPlaneUrl);
+        }
+        if !valid_ed25519_public_key(&self.directory_root_public_key) {
+            return Err(BootstrapConfigError::InvalidDirectoryRootKey);
+        }
+        if !valid_ed25519_public_key(&self.provisioning_public_key) {
+            return Err(BootstrapConfigError::InvalidProvisioningKey);
+        }
+        if !valid_identifier(&self.default_gateway) {
+            return Err(BootstrapConfigError::InvalidGatewayId);
+        }
+        if !(1280..=1420).contains(&self.mtu) {
+            return Err(BootstrapConfigError::InvalidMtu);
+        }
+        Ok(())
+    }
+
+    pub fn control_plane_url(&self) -> &str {
+        &self.control_plane_url
+    }
+
+    pub fn directory_root_public_key(&self) -> Result<[u8; 32], BootstrapConfigError> {
+        decode_ed25519_public_key(&self.directory_root_public_key)
+            .ok_or(BootstrapConfigError::InvalidDirectoryRootKey)
+    }
+
+    pub fn provisioning_public_key(&self) -> Result<[u8; 32], BootstrapConfigError> {
+        decode_ed25519_public_key(&self.provisioning_public_key)
+            .ok_or(BootstrapConfigError::InvalidProvisioningKey)
+    }
+
+    pub fn default_gateway(&self) -> &str {
+        &self.default_gateway
+    }
+
+    pub fn mtu(&self) -> u16 {
+        self.mtu
+    }
+}
+
+fn valid_ed25519_public_key(value: &str) -> bool {
+    decode_ed25519_public_key(value).is_some()
+}
+
+fn decode_ed25519_public_key(value: &str) -> Option<[u8; 32]> {
+    let decoded = STANDARD.decode(value).ok()?;
+    if decoded.len() != 32
+        || STANDARD.encode(&decoded) != value
+        || decoded.iter().all(|byte| *byte == 0)
+    {
+        return None;
+    }
+    decoded.try_into().ok()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DnsMode {
@@ -423,5 +532,80 @@ mod tests {
     #[test]
     fn rejects_unspecified_dns_server() {
         assert!(validate_dns_server("0.0.0.0").is_none());
+    }
+}
+
+#[cfg(test)]
+mod bootstrap_tests {
+    use super::*;
+
+    const VALID_BOOTSTRAP: &str = r#"{
+        "schema_version": 1,
+        "control_plane_url": "https://control.example.invalid",
+        "directory_root_public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "provisioning_public_key": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "default_gateway": "gateway-example",
+        "mtu": 1420
+    }"#;
+
+    #[test]
+    fn parses_valid_https_bootstrap_and_decodes_trust_roots() {
+        let config = BootstrapConfig::parse(VALID_BOOTSTRAP).unwrap();
+        assert_eq!(config.control_plane_url(), "https://control.example.invalid");
+        assert_eq!(config.default_gateway(), "gateway-example");
+        assert_eq!(config.mtu(), DEFAULT_TUNNEL_MTU);
+        assert_eq!(config.directory_root_public_key().unwrap(), [1_u8; 32]);
+        assert_eq!(config.provisioning_public_key().unwrap(), [2_u8; 32]);
+    }
+
+    #[test]
+    fn rejects_non_https_and_url_credentials() {
+        for url in ["http://control.example.invalid", "https://user:pass@control.example.invalid"] {
+            let input = VALID_BOOTSTRAP.replace("https://control.example.invalid", url);
+            assert_eq!(
+                BootstrapConfig::parse(&input),
+                Err(BootstrapConfigError::InvalidControlPlaneUrl)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_zero_keys_invalid_gateway_and_out_of_range_mtu() {
+        let zero_key = VALID_BOOTSTRAP.replace(
+            "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        );
+        assert_eq!(
+            BootstrapConfig::parse(&zero_key),
+            Err(BootstrapConfigError::InvalidDirectoryRootKey)
+        );
+
+        let invalid_gateway = VALID_BOOTSTRAP.replace("gateway-example", "../gateway");
+        assert_eq!(
+            BootstrapConfig::parse(&invalid_gateway),
+            Err(BootstrapConfigError::InvalidGatewayId)
+        );
+
+        let invalid_mtu = VALID_BOOTSTRAP.replace("1420", "1279");
+        assert_eq!(
+            BootstrapConfig::parse(&invalid_mtu),
+            Err(BootstrapConfigError::InvalidMtu)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_fields_and_oversized_bootstrap() {
+        let unknown = VALID_BOOTSTRAP.replace(
+            "\"schema_version\": 1,",
+            "\"schema_version\": 1, \"unexpected\": true,",
+        );
+        assert!(matches!(
+            BootstrapConfig::parse(&unknown),
+            Err(BootstrapConfigError::Json(_))
+        ));
+        assert_eq!(
+            BootstrapConfig::parse(&" ".repeat(MAX_BOOTSTRAP_BYTES + 1)),
+            Err(BootstrapConfigError::ConfigTooLarge)
+        );
     }
 }
