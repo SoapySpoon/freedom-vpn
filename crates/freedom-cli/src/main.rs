@@ -4,11 +4,11 @@
 use freedom_config::{BootstrapConfig, MAX_BOOTSTRAP_BYTES};
 use freedom_protocol::ClientCommand;
 #[cfg(windows)]
-use freedom_windows_storage::{ProtectedConfigStore, StoreError};
-#[cfg(windows)]
 use freedom_protocol::{
     ClientFrame, RejectionCode, ReportedState, ServerResponse, PROTOCOL_VERSION,
 };
+#[cfg(windows)]
+use freedom_windows_storage::{ProtectedConfigStore, StoreError};
 use std::env;
 #[cfg(windows)]
 use std::io::Read;
@@ -34,7 +34,10 @@ fn run() -> Result<(), String> {
         [command, gateway_id] if command == "connect" => ClientCommand::Connect {
             gateway_id: gateway_id.clone(),
         },
-        _ => return Err("usage: freedom <status|connect <gateway-id>|disconnect|configure-bootstrap <file>>".into()),
+        _ => return Err(
+            "usage: freedom <status|connect <gateway-id>|disconnect|configure-bootstrap <file>>"
+                .into(),
+        ),
     };
 
     #[cfg(windows)]
@@ -82,7 +85,6 @@ fn run() -> Result<(), String> {
         Err("the FREEDOM service client is available only on Windows".into())
     }
 }
-
 
 #[cfg(windows)]
 fn configure_bootstrap(path: &str) -> Result<(), String> {
