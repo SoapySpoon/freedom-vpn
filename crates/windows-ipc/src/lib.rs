@@ -9,9 +9,9 @@
 //! checks that the pipe server belongs to session zero. Requests are bounded,
 //! versioned protocol frames and each connection carries one request.
 
-use freedom_protocol::{ClientFrame, ServerFrame};
 #[cfg(windows)]
 use freedom_protocol::MAX_FRAME_BYTES;
+use freedom_protocol::{ClientFrame, ServerFrame};
 use std::fmt;
 #[cfg(windows)]
 use std::sync::Arc;
