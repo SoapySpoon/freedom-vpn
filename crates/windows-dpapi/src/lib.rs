@@ -85,6 +85,7 @@ pub fn unprotect_for_wireguard(
     Err(DpapiError::UnsupportedPlatform)
 }
 
+#[cfg(any(windows, test))]
 fn validate_input(input: &[u8], maximum: usize) -> Result<(), DpapiError> {
     if input.is_empty() {
         return Err(DpapiError::EmptyInput);
@@ -95,6 +96,7 @@ fn validate_input(input: &[u8], maximum: usize) -> Result<(), DpapiError> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 fn validate_tunnel_name(name: &str) -> Result<(), DpapiError> {
     if name.is_empty()
         || name.len() > MAX_TUNNEL_NAME_BYTES
