@@ -32,6 +32,10 @@ pub enum StoreError {
     SecretMissing,
     SecretTooLarge,
     InvalidSecret,
+    BootstrapConfigAlreadyExists,
+    BootstrapConfigMissing,
+    BootstrapConfigTooLarge,
+    InvalidBootstrapConfig,
     ScriptTooLarge,
     DirectorySequenceRollback,
     InvalidDirectorySequence,
@@ -72,6 +76,10 @@ impl fmt::Display for StoreError {
             Self::SecretMissing => formatter.write_str("protected secret does not exist"),
             Self::SecretTooLarge => formatter.write_str("protected secret exceeds the size limit"),
             Self::InvalidSecret => formatter.write_str("protected secret has an invalid format"),
+            Self::BootstrapConfigAlreadyExists => formatter.write_str("bootstrap configuration already exists"),
+            Self::BootstrapConfigMissing => formatter.write_str("bootstrap configuration is missing"),
+            Self::BootstrapConfigTooLarge => formatter.write_str("bootstrap configuration exceeds the size limit"),
+            Self::InvalidBootstrapConfig => formatter.write_str("bootstrap configuration is not valid UTF-8"),
             Self::ScriptTooLarge => {
                 formatter.write_str("embedded firewall script exceeds the size limit")
             }
@@ -232,6 +240,70 @@ mod imp {
                 return Err(StoreError::ConfigTooLarge);
             }
             Ok(encrypted)
+        }
+
+        /// Install non-secret trust configuration in the ACL-restricted
+        /// ProgramData directory. The service validates its schema before use.
+        pub fn write_bootstrap_config(&self, contents: &str) -> Result<(), StoreError> {
+            if contents.is_empty() || contents.len() > 8 * 1024 {
+                return Err(StoreError::BootstrapConfigTooLarge);
+            }
+            let path = self.directory.join("bootstrap.json");
+            let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(StoreError::BootstrapConfigAlreadyExists);
+                }
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if let Err(error) = file.write_all(contents.as_bytes()).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return Err(StoreError::Io(error.to_string()));
+            }
+            Ok(())
+        }
+
+        /// Read the bounded bootstrap file after rejecting reparse points.
+        pub fn load_bootstrap_config(&self) -> Result<String, StoreError> {
+            let path = self.directory.join("bootstrap.json");
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(StoreError::BootstrapConfigMissing);
+                }
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            };
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(StoreError::ReparsePoint);
+            }
+            if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 8 * 1024 {
+                return Err(StoreError::BootstrapConfigTooLarge);
+            }
+            let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
+            let mut bytes = Vec::with_capacity(metadata.len() as usize);
+            file.take(8 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
+            if bytes.is_empty() || bytes.len() > 8 * 1024 {
+                return Err(StoreError::BootstrapConfigTooLarge);
+            }
+            String::from_utf8(bytes).map_err(|_| StoreError::InvalidBootstrapConfig)
+        }
+
+        pub fn remove_bootstrap_config(&self) -> Result<(), StoreError> {
+            let path = self.directory.join("bootstrap.json");
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+                    return Err(StoreError::ReparsePoint);
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(StoreError::BootstrapConfigMissing);
+                }
+                Err(error) => return Err(StoreError::Io(error.to_string())),
+            }
+            fs::remove_file(&path).map_err(|error| StoreError::Io(error.to_string()))
         }
 
         /// Persist the control-plane bearer token under Local System DPAPI.
@@ -623,6 +695,16 @@ impl ProtectedConfigStore {
     }
 
     pub fn read_encrypted_config(&self, _tunnel_name: &str) -> Result<Vec<u8>, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+
+    pub fn write_bootstrap_config(&self, _contents: &str) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn load_bootstrap_config(&self) -> Result<String, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn remove_bootstrap_config(&self) -> Result<(), StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
 
