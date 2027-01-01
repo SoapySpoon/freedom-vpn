@@ -732,16 +732,16 @@ fn extracts_private_key_from_interface_only() {
 #[test]
 fn rejects_private_key_outside_interface_or_duplicate() {
     let outside = b"[Interface]\nAddress = 10.8.0.2/32\n[Peer]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
-    assert_eq!(
+    assert!(matches!(
         extract_private_key(outside),
         Err(StoreError::InvalidWireGuardConfiguration)
-    );
+    ));
 
     let duplicate = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
-    assert_eq!(
+    assert!(matches!(
         extract_private_key(duplicate),
         Err(StoreError::InvalidWireGuardConfiguration)
-    );
+    ));
 }
 
 #[cfg(test)]
