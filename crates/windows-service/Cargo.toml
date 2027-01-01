@@ -11,6 +11,12 @@ name = "freedom-service"
 path = "src/main.rs"
 
 [dependencies]
+freedom-config = { path = "../freedom-config" }
+freedom-control-client = { path = "../freedom-control-client" }
+freedom-directory = { path = "../freedom-directory" }
+freedom-provisioning = { path = "../freedom-provisioning" }
+freedom-secrets = { path = "../freedom-secrets" }
+freedom-windows-runtime = { path = "../windows-runtime" }
 freedom-protocol = { path = "../freedom-protocol" }
 freedom-windows-ipc = { path = "../windows-ipc" }
 tokio.workspace = true
