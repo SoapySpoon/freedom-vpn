@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Windows tunnel lifecycle coordinator using official WireGuard tools"
 
 [dependencies]
+zeroize.workspace = true
 freedom-config = { path = "../freedom-config" }
 freedom-directory = { path = "../freedom-directory" }
 freedom-provisioning = { path = "../freedom-provisioning" }
