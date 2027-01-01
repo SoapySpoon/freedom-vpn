@@ -29,6 +29,7 @@ use freedom_windows_wireguard::{WireGuardCli, DEFAULT_MAX_HANDSHAKE_AGE_SECS};
 use freedom_wireguard_config::generate;
 use freedom_wireguard_config::WireGuardConfigError;
 use std::fmt;
+use zeroize::Zeroizing;
 
 pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
 pub const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 30;
@@ -208,6 +209,38 @@ impl TunnelManager {
     /// The private key is returned only in a zeroizing, non-printable wrapper.
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
         self.cli.generate_keypair().map_err(RuntimeError::WireGuard)
+    }
+
+    /// Load the stable client identity or create and persist it on first use.
+    pub fn load_or_create_client_keypair(&self) -> Result<KeyPair, RuntimeError> {
+        match self.store.load_client_private_key() {
+            Ok(private_key) => {
+                let public_key = self.cli.public_key_for_private(&private_key)?;
+                Ok(KeyPair::new(private_key, public_key))
+            }
+            Err(StoreError::SecretMissing) => {
+                let keypair = self.generate_keypair()?;
+                self.store.save_client_private_key(keypair.private_key())?;
+                Ok(keypair)
+            }
+            Err(error) => Err(RuntimeError::Storage(error)),
+        }
+    }
+
+    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, RuntimeError> {
+        self.store.load_registration_token().map_err(RuntimeError::Storage)
+    }
+
+    pub fn save_registration_token(&self, token: &str) -> Result<(), RuntimeError> {
+        self.store.save_registration_token(token).map_err(RuntimeError::Storage)
+    }
+
+    pub fn remove_registration_token(&self) -> Result<(), RuntimeError> {
+        self.store.remove_registration_token().map_err(RuntimeError::Storage)
+    }
+
+    pub fn load_bootstrap_config(&self) -> Result<String, RuntimeError> {
+        self.store.load_bootstrap_config().map_err(RuntimeError::Storage)
     }
 
     /// Enable persistent outbound blocking, start the official WireGuard
@@ -472,6 +505,22 @@ impl TunnelManager {
     }
 
     pub fn generate_keypair(&self) -> Result<KeyPair, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+
+    pub fn load_or_create_client_keypair(&self) -> Result<KeyPair, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+    pub fn save_registration_token(&self, _token: &str) -> Result<(), RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+    pub fn remove_registration_token(&self) -> Result<(), RuntimeError> {
+        Err(RuntimeError::UnsupportedPlatform)
+    }
+    pub fn load_bootstrap_config(&self) -> Result<String, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
     pub fn verify_lease_for_private_key(
