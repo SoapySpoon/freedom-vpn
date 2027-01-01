@@ -425,7 +425,7 @@ mod windows_service_host {
     fn not_configured_response(frame: ClientFrame) -> ServerFrame {
         let response = match frame.command {
             ClientCommand::GetStatus | ClientCommand::Disconnect => ServerResponse::Status {
-                state: ReportedState::Disconnected,
+                state: ReportedState::Failed,
             },
             ClientCommand::Connect { .. } => ServerResponse::Rejected {
                 code: RejectionCode::NotConfigured,
