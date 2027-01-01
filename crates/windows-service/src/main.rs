@@ -114,6 +114,10 @@ mod windows_service_host {
             }
         }));
 
+        if let Some(controller) = &controller {
+            runtime.block_on(controller.shutdown());
+        }
+
         let exit_code = if result.is_ok() {
             ServiceExitCode::Win32(0)
         } else {
@@ -363,6 +367,26 @@ mod windows_service_host {
                 }
             }
             Err(())
+        }
+
+        async fn shutdown(&self) {
+            let _operation = self.operation.lock().await;
+            let tunnel = self
+                .tunnel
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            if let Some(tunnel) = tunnel {
+                let manager = Arc::clone(&self.manager);
+                if run_runtime_blocking(move || manager.stop(&tunnel))
+                    .await
+                    .is_err()
+                {
+                    self.set_state(ReportedState::Blocked);
+                } else {
+                    self.set_state(ReportedState::Disconnected);
+                }
+            }
         }
 
         fn current_state(&self) -> ReportedState {
