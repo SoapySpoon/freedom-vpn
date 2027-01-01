@@ -8,6 +8,7 @@ description = "Authenticated local named-pipe transport for FREEDOM Windows serv
 
 [dependencies]
 freedom-protocol = { path = "../freedom-protocol" }
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
