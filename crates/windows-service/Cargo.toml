@@ -20,6 +20,7 @@ freedom-windows-runtime = { path = "../windows-runtime" }
 freedom-protocol = { path = "../freedom-protocol" }
 freedom-windows-ipc = { path = "../windows-ipc" }
 tokio.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-service.workspace = true
