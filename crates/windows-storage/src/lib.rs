@@ -76,10 +76,18 @@ impl fmt::Display for StoreError {
             Self::SecretMissing => formatter.write_str("protected secret does not exist"),
             Self::SecretTooLarge => formatter.write_str("protected secret exceeds the size limit"),
             Self::InvalidSecret => formatter.write_str("protected secret has an invalid format"),
-            Self::BootstrapConfigAlreadyExists => formatter.write_str("bootstrap configuration already exists"),
-            Self::BootstrapConfigMissing => formatter.write_str("bootstrap configuration is missing"),
-            Self::BootstrapConfigTooLarge => formatter.write_str("bootstrap configuration exceeds the size limit"),
-            Self::InvalidBootstrapConfig => formatter.write_str("bootstrap configuration is not valid UTF-8"),
+            Self::BootstrapConfigAlreadyExists => {
+                formatter.write_str("bootstrap configuration already exists")
+            }
+            Self::BootstrapConfigMissing => {
+                formatter.write_str("bootstrap configuration is missing")
+            }
+            Self::BootstrapConfigTooLarge => {
+                formatter.write_str("bootstrap configuration exceeds the size limit")
+            }
+            Self::InvalidBootstrapConfig => {
+                formatter.write_str("bootstrap configuration is not valid UTF-8")
+            }
             Self::ScriptTooLarge => {
                 formatter.write_str("embedded firewall script exceeds the size limit")
             }
@@ -256,7 +264,10 @@ mod imp {
                 }
                 Err(error) => return Err(StoreError::Io(error.to_string())),
             };
-            if let Err(error) = file.write_all(contents.as_bytes()).and_then(|()| file.sync_all()) {
+            if let Err(error) = file
+                .write_all(contents.as_bytes())
+                .and_then(|()| file.sync_all())
+            {
                 drop(file);
                 let _ = fs::remove_file(&path);
                 return Err(StoreError::Io(error.to_string()));

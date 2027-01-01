@@ -228,19 +228,27 @@ impl TunnelManager {
     }
 
     pub fn load_registration_token(&self) -> Result<Zeroizing<String>, RuntimeError> {
-        self.store.load_registration_token().map_err(RuntimeError::Storage)
+        self.store
+            .load_registration_token()
+            .map_err(RuntimeError::Storage)
     }
 
     pub fn save_registration_token(&self, token: &str) -> Result<(), RuntimeError> {
-        self.store.save_registration_token(token).map_err(RuntimeError::Storage)
+        self.store
+            .save_registration_token(token)
+            .map_err(RuntimeError::Storage)
     }
 
     pub fn remove_registration_token(&self) -> Result<(), RuntimeError> {
-        self.store.remove_registration_token().map_err(RuntimeError::Storage)
+        self.store
+            .remove_registration_token()
+            .map_err(RuntimeError::Storage)
     }
 
     pub fn load_bootstrap_config(&self) -> Result<String, RuntimeError> {
-        self.store.load_bootstrap_config().map_err(RuntimeError::Storage)
+        self.store
+            .load_bootstrap_config()
+            .map_err(RuntimeError::Storage)
     }
 
     /// Enable persistent outbound blocking, start the official WireGuard
