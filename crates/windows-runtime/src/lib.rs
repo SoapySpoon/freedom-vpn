@@ -25,7 +25,9 @@ use freedom_windows_storage::StoreError;
 use freedom_windows_wireguard::{FullTunnelEvidence, WireGuardError};
 #[cfg(windows)]
 use freedom_windows_wireguard::{WireGuardCli, DEFAULT_MAX_HANDSHAKE_AGE_SECS};
-use freedom_wireguard_config::{generate, WireGuardConfigError};
+use freedom_wireguard_config::WireGuardConfigError;
+#[cfg(windows)]
+use freedom_wireguard_config::generate;
 use std::fmt;
 
 pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
