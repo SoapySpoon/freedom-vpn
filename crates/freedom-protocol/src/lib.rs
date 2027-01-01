@@ -116,10 +116,7 @@ impl ServerFrame {
 
 /// Write one JSON message with a four-byte big-endian length prefix.
 /// The payload is bounded before any bytes are written.
-pub fn write_client_frame<W: Write>(
-    writer: &mut W,
-    frame: &ClientFrame,
-) -> Result<(), FrameError> {
+pub fn write_client_frame<W: Write>(writer: &mut W, frame: &ClientFrame) -> Result<(), FrameError> {
     frame.validate()?;
     write_json_frame(writer, frame)
 }
@@ -132,10 +129,7 @@ pub fn read_client_frame<R: Read>(reader: &mut R) -> Result<ClientFrame, FrameEr
 }
 
 /// Write one server response with a four-byte big-endian length prefix.
-pub fn write_server_frame<W: Write>(
-    writer: &mut W,
-    frame: &ServerFrame,
-) -> Result<(), FrameError> {
+pub fn write_server_frame<W: Write>(writer: &mut W, frame: &ServerFrame) -> Result<(), FrameError> {
     frame.validate()?;
     write_json_frame(writer, frame)
 }
@@ -147,10 +141,7 @@ pub fn read_server_frame<R: Read>(reader: &mut R) -> Result<ServerFrame, FrameEr
     Ok(frame)
 }
 
-fn write_json_frame<W: Write, T: Serialize>(
-    writer: &mut W,
-    value: &T,
-) -> Result<(), FrameError> {
+fn write_json_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), FrameError> {
     let payload = serde_json::to_vec(value).map_err(FrameError::InvalidJson)?;
     if payload.is_empty() {
         return Err(FrameError::EmptyFrame);
@@ -158,16 +149,14 @@ fn write_json_frame<W: Write, T: Serialize>(
     if payload.len() > MAX_FRAME_BYTES {
         return Err(FrameError::FrameTooLarge(payload.len()));
     }
-    let length = u32::try_from(payload.len())
-        .map_err(|_| FrameError::FrameTooLarge(payload.len()))?;
+    let length =
+        u32::try_from(payload.len()).map_err(|_| FrameError::FrameTooLarge(payload.len()))?;
     writer.write_all(&length.to_be_bytes())?;
     writer.write_all(&payload)?;
     Ok(())
 }
 
-fn read_json_frame<R: Read, T: for<'de> Deserialize<'de>>(
-    reader: &mut R,
-) -> Result<T, FrameError> {
+fn read_json_frame<R: Read, T: for<'de> Deserialize<'de>>(reader: &mut R) -> Result<T, FrameError> {
     let mut header = [0_u8; HEADER_BYTES];
     reader.read_exact(&mut header)?;
     let length = u32::from_be_bytes(header) as usize;

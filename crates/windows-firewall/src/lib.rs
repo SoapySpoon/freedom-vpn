@@ -11,9 +11,9 @@
 //! interface allow-rule only after that interface exists, and restore the
 //! saved policy only after the tunnel service has stopped.
 
-use freedom_windows_storage::StoreError;
 #[cfg(windows)]
 use freedom_windows_storage::ProtectedConfigStore;
+use freedom_windows_storage::StoreError;
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -38,15 +38,28 @@ pub enum FirewallError {
 impl fmt::Display for FirewallError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedPlatform => formatter.write_str("persistent firewall guard is Windows-only"),
+            Self::UnsupportedPlatform => {
+                formatter.write_str("persistent firewall guard is Windows-only")
+            }
             Self::Storage(error) => write!(formatter, "protected firewall storage failed: {error}"),
-            Self::PowerShellMissing => formatter.write_str("Windows PowerShell executable is missing"),
-            Self::InvalidGatewayEndpoint => formatter.write_str("gateway endpoint must be an IP-literal socket address"),
-            Self::InvalidTunnelAlias => formatter.write_str("invalid WireGuard tunnel interface alias"),
-            Self::InvalidWireGuardExecutable => formatter.write_str("invalid WireGuard executable path"),
+            Self::PowerShellMissing => {
+                formatter.write_str("Windows PowerShell executable is missing")
+            }
+            Self::InvalidGatewayEndpoint => {
+                formatter.write_str("gateway endpoint must be an IP-literal socket address")
+            }
+            Self::InvalidTunnelAlias => {
+                formatter.write_str("invalid WireGuard tunnel interface alias")
+            }
+            Self::InvalidWireGuardExecutable => {
+                formatter.write_str("invalid WireGuard executable path")
+            }
             Self::Io(message) => write!(formatter, "firewall process I/O failed: {message}"),
             Self::CommandFailed { action, exit_code } => {
-                write!(formatter, "firewall action {action} failed with exit code {exit_code:?}")
+                write!(
+                    formatter,
+                    "firewall action {action} failed with exit code {exit_code:?}"
+                )
             }
         }
     }
@@ -192,8 +205,8 @@ fn validate_wireguard_executable(path: &Path) -> Result<(), FirewallError> {
     if !path.is_absolute() {
         return Err(FirewallError::InvalidWireGuardExecutable);
     }
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| FirewallError::InvalidWireGuardExecutable)?;
+    let metadata =
+        fs::symlink_metadata(path).map_err(|_| FirewallError::InvalidWireGuardExecutable)?;
     if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_file() {
         return Err(FirewallError::InvalidWireGuardExecutable);
     }

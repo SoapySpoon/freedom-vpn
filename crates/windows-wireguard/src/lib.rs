@@ -46,28 +46,60 @@ pub enum WireGuardError {
 impl fmt::Display for WireGuardError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedPlatform => formatter.write_str("WireGuard CLI integration is Windows-only"),
+            Self::UnsupportedPlatform => {
+                formatter.write_str("WireGuard CLI integration is Windows-only")
+            }
             Self::InvalidTunnelName => formatter.write_str("invalid WireGuard tunnel name"),
-            Self::InvalidConfigPath => formatter.write_str("invalid encrypted WireGuard config path"),
-            Self::ConfigMissing => formatter.write_str("encrypted WireGuard config file is missing"),
-            Self::ExecutableMissing => formatter.write_str("official WireGuard executable is missing"),
-            Self::ExecutableReparsePoint => formatter.write_str("WireGuard executable cannot be a reparse point"),
+            Self::InvalidConfigPath => {
+                formatter.write_str("invalid encrypted WireGuard config path")
+            }
+            Self::ConfigMissing => {
+                formatter.write_str("encrypted WireGuard config file is missing")
+            }
+            Self::ExecutableMissing => {
+                formatter.write_str("official WireGuard executable is missing")
+            }
+            Self::ExecutableReparsePoint => {
+                formatter.write_str("WireGuard executable cannot be a reparse point")
+            }
             Self::Io(message) => write!(formatter, "WireGuard process I/O failed: {message}"),
             Self::CommandFailed { tool, exit_code } => {
                 write!(formatter, "{tool} failed with exit code {exit_code:?}")
             }
-            Self::OutputTooLarge => formatter.write_str("WireGuard command output exceeds the size limit"),
-            Self::InvalidHandshakeOutput => formatter.write_str("wg.exe returned invalid handshake output"),
-            Self::PeerNotConfigured => formatter.write_str("expected gateway peer is not configured in the tunnel"),
-            Self::InvalidAllowedIps => formatter.write_str("tunnel does not have the required full-tunnel IPv4 and IPv6 routes"),
-            Self::InterfaceIdentityMismatch => formatter.write_str("active WireGuard interface key does not match the local client key"),
+            Self::OutputTooLarge => {
+                formatter.write_str("WireGuard command output exceeds the size limit")
+            }
+            Self::InvalidHandshakeOutput => {
+                formatter.write_str("wg.exe returned invalid handshake output")
+            }
+            Self::PeerNotConfigured => {
+                formatter.write_str("expected gateway peer is not configured in the tunnel")
+            }
+            Self::InvalidAllowedIps => formatter
+                .write_str("tunnel does not have the required full-tunnel IPv4 and IPv6 routes"),
+            Self::InterfaceIdentityMismatch => formatter
+                .write_str("active WireGuard interface key does not match the local client key"),
             Self::KeyGenerationFailed => formatter.write_str("WireGuard key generation failed"),
-            Self::InvalidPrivateKeyOutput => formatter.write_str("wg.exe returned invalid private-key output"),
-            Self::InvalidPublicKeyOutput => formatter.write_str("wg.exe returned invalid public-key output"),
-            Self::HandshakeMissing => formatter.write_str("no handshake has been recorded for the gateway"),
-            Self::HandshakeFromFuture => formatter.write_str("gateway handshake timestamp is in the future"),
-            Self::HandshakeStale { age_secs, maximum_age_secs } => {
-                write!(formatter, "gateway handshake is stale ({age_secs}s; maximum {maximum_age_secs}s)")
+            Self::InvalidPrivateKeyOutput => {
+                formatter.write_str("wg.exe returned invalid private-key output")
+            }
+            Self::InvalidPublicKeyOutput => {
+                formatter.write_str("wg.exe returned invalid public-key output")
+            }
+            Self::HandshakeMissing => {
+                formatter.write_str("no handshake has been recorded for the gateway")
+            }
+            Self::HandshakeFromFuture => {
+                formatter.write_str("gateway handshake timestamp is in the future")
+            }
+            Self::HandshakeStale {
+                age_secs,
+                maximum_age_secs,
+            } => {
+                write!(
+                    formatter,
+                    "gateway handshake is stale ({age_secs}s; maximum {maximum_age_secs}s)"
+                )
             }
         }
     }
@@ -109,8 +141,8 @@ impl WireGuardCli {
         let wg_exe = directory.join("wg.exe");
 
         for executable in [&wireguard_exe, &wg_exe] {
-            let metadata = fs::symlink_metadata(executable)
-                .map_err(|_| WireGuardError::ExecutableMissing)?;
+            let metadata =
+                fs::symlink_metadata(executable).map_err(|_| WireGuardError::ExecutableMissing)?;
             if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 return Err(WireGuardError::ExecutableReparsePoint);
             }
@@ -245,9 +277,7 @@ impl WireGuardCli {
         tunnel_name_from_config_path(encrypted_config_path)?;
         let metadata = fs::symlink_metadata(encrypted_config_path)
             .map_err(|_| WireGuardError::ConfigMissing)?;
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || !metadata.is_file()
-        {
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_file() {
             return Err(WireGuardError::InvalidConfigPath);
         }
         let protected_directory = protected_config_directory()?;
@@ -285,10 +315,7 @@ impl WireGuardCli {
     /// Stop and uninstall a tunnel service. Remove its encrypted configuration
     /// only after this operation succeeds.
     #[cfg(windows)]
-    pub fn uninstall_tunnel_service(
-        &self,
-        tunnel_name: &str,
-    ) -> Result<(), WireGuardError> {
+    pub fn uninstall_tunnel_service(&self, tunnel_name: &str) -> Result<(), WireGuardError> {
         use std::process::Command;
 
         validate_tunnel_name(tunnel_name)?;
@@ -308,10 +335,7 @@ impl WireGuardCli {
     }
 
     #[cfg(not(windows))]
-    pub fn uninstall_tunnel_service(
-        &self,
-        _tunnel_name: &str,
-    ) -> Result<(), WireGuardError> {
+    pub fn uninstall_tunnel_service(&self, _tunnel_name: &str) -> Result<(), WireGuardError> {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
@@ -345,8 +369,7 @@ impl WireGuardCli {
         }
         let allowed_text = std::str::from_utf8(&allowed_output.stdout)
             .map_err(|_| WireGuardError::InvalidHandshakeOutput)?;
-        let allowed_ips =
-            verify_full_tunnel_allowed_ips(allowed_text, expected_peer_public_key)?;
+        let allowed_ips = verify_full_tunnel_allowed_ips(allowed_text, expected_peer_public_key)?;
 
         let interface_output = Command::new(&self.wg_exe)
             .arg("show")
@@ -491,11 +514,9 @@ fn protected_config_directory() -> Result<PathBuf, WireGuardError> {
     let config_directory = app_directory.join("Configurations");
 
     for directory in [&program_data, &app_directory, &config_directory] {
-        let metadata = fs::symlink_metadata(directory)
-            .map_err(|_| WireGuardError::InvalidConfigPath)?;
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || !metadata.is_dir()
-        {
+        let metadata =
+            fs::symlink_metadata(directory).map_err(|_| WireGuardError::InvalidConfigPath)?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_dir() {
             return Err(WireGuardError::InvalidConfigPath);
         }
     }
@@ -612,7 +633,10 @@ fn tunnel_name_from_config_path(path: &Path) -> Result<String, WireGuardError> {
     if !path.is_absolute() {
         return Err(WireGuardError::InvalidConfigPath);
     }
-    if path.components().any(|component| matches!(component, Component::ParentDir)) {
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
         return Err(WireGuardError::InvalidConfigPath);
     }
     let file_name = path

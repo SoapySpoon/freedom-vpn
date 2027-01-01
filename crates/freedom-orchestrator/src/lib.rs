@@ -10,7 +10,7 @@
 use freedom_config::{ClientConfig, ConfigError, DnsMode, Gateway};
 use freedom_directory::VerifiedDirectory;
 use freedom_protocol::{
-    ClientCommand, ClientFrame, FrameError, ReportedState, RejectionCode, ServerFrame,
+    ClientCommand, ClientFrame, FrameError, RejectionCode, ReportedState, ServerFrame,
     ServerResponse, PROTOCOL_VERSION,
 };
 use freedom_windows_platform::{
@@ -130,10 +130,7 @@ impl ServiceOrchestrator {
 
     /// Dispatch a validated protocol request into a constrained service
     /// command. No operating-system operation is performed here.
-    fn dispatch(
-        &mut self,
-        frame: &ClientFrame,
-    ) -> Result<DispatchOutcome, DispatchError> {
+    fn dispatch(&mut self, frame: &ClientFrame) -> Result<DispatchOutcome, DispatchError> {
         frame.validate().map_err(DispatchError::InvalidFrame)?;
 
         let (response, command) = match &frame.command {
@@ -296,13 +293,7 @@ mod tests {
         })
         .to_string();
 
-        VerifiedDirectory::verify(
-            &envelope,
-            &key.verifying_key().to_bytes(),
-            1500,
-            3,
-        )
-        .unwrap()
+        VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 3).unwrap()
     }
 
     const VALID_CONFIG: &str = r#"{

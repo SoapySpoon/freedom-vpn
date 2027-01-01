@@ -42,7 +42,9 @@ impl fmt::Display for DpapiError {
             Self::WindowsApi(code) => write!(formatter, "Windows DPAPI failed with error {code}"),
             Self::InvalidOutput => formatter.write_str("Windows DPAPI returned invalid output"),
             Self::DescriptionMissing => formatter.write_str("DPAPI output has no description"),
-            Self::DescriptionMismatch => formatter.write_str("DPAPI description does not match tunnel name"),
+            Self::DescriptionMismatch => {
+                formatter.write_str("DPAPI description does not match tunnel name")
+            }
         }
     }
 }
@@ -55,10 +57,7 @@ impl std::error::Error for DpapiError {}
 /// service that will decrypt the result. For the official Local System tunnel
 /// service, this means encryption must also run as Local System.
 #[cfg(windows)]
-pub fn protect_for_wireguard(
-    plaintext: &[u8],
-    tunnel_name: &str,
-) -> Result<Vec<u8>, DpapiError> {
+pub fn protect_for_wireguard(plaintext: &[u8], tunnel_name: &str) -> Result<Vec<u8>, DpapiError> {
     imp::protect(plaintext, tunnel_name)
 }
 
@@ -74,10 +73,7 @@ pub fn unprotect_for_wireguard(
 }
 
 #[cfg(not(windows))]
-pub fn protect_for_wireguard(
-    _plaintext: &[u8],
-    _tunnel_name: &str,
-) -> Result<Vec<u8>, DpapiError> {
+pub fn protect_for_wireguard(_plaintext: &[u8], _tunnel_name: &str) -> Result<Vec<u8>, DpapiError> {
     Err(DpapiError::UnsupportedPlatform)
 }
 
@@ -117,7 +113,7 @@ mod imp {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
     use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN,
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
     struct LocalBuffer {
@@ -157,9 +153,7 @@ mod imp {
             if self.wipe_before_free && self.length > 0 {
                 // SAFETY: DPAPI allocated this writable output buffer and
                 // length is the exact cbData returned by DPAPI.
-                let bytes = unsafe {
-                    std::slice::from_raw_parts_mut(self.pointer, self.length)
-                };
+                let bytes = unsafe { std::slice::from_raw_parts_mut(self.pointer, self.length) };
                 zeroize::Zeroize::zeroize(bytes);
             }
             // SAFETY: DPAPI output buffers are allocated with LocalAlloc and
@@ -178,10 +172,7 @@ mod imp {
         validate_tunnel_name(name)
     }
 
-    pub(super) fn protect(
-        plaintext: &[u8],
-        tunnel_name: &str,
-    ) -> Result<Vec<u8>, DpapiError> {
+    pub(super) fn protect(plaintext: &[u8], tunnel_name: &str) -> Result<Vec<u8>, DpapiError> {
         validate_input(plaintext, MAX_CONFIG_BYTES)?;
         validate_name(tunnel_name)?;
 
@@ -263,7 +254,11 @@ mod imp {
 
         if succeeded == 0 {
             if !output.pbData.is_null() {
-                drop(LocalBuffer::new(output.pbData, output.cbData as usize, true));
+                drop(LocalBuffer::new(
+                    output.pbData,
+                    output.cbData as usize,
+                    true,
+                ));
             }
             if !output_description.is_null() {
                 // SAFETY: DPAPI allocated this description string with LocalAlloc.
@@ -332,7 +327,10 @@ mod tests {
     #[test]
     fn rejects_empty_and_oversized_inputs() {
         assert_eq!(validate_input(&[], 8), Err(DpapiError::EmptyInput));
-        assert_eq!(validate_input(&[0_u8; 9], 8), Err(DpapiError::InputTooLarge));
+        assert_eq!(
+            validate_input(&[0_u8; 9], 8),
+            Err(DpapiError::InputTooLarge)
+        );
     }
 
     #[cfg(windows)]

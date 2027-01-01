@@ -152,8 +152,8 @@ mod agent {
             return Err(AgentError::InvalidConfiguration);
         }
 
-        let url = Url::parse(&config.control_plane_url)
-            .map_err(|_| AgentError::InvalidConfiguration)?;
+        let url =
+            Url::parse(&config.control_plane_url).map_err(|_| AgentError::InvalidConfiguration)?;
         if url.scheme() != "https"
             || !url.username().is_empty()
             || url.password().is_some()
@@ -216,12 +216,21 @@ mod agent {
 
     impl GatewayAgent {
         fn load(config_path: &Path) -> Result<Self, AgentError> {
-            verify_root_directory(config_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
+            verify_root_directory(
+                config_path
+                    .parent()
+                    .ok_or(AgentError::InvalidConfiguration)?,
+            )?;
             let config_text = read_root_only_file(config_path, MAX_CONFIG_BYTES)?;
             let config: AgentConfig =
                 toml::from_str(&config_text).map_err(|_| AgentError::InvalidConfiguration)?;
             let (base_url, command_key) = validate_config(&config)?;
-            verify_root_directory(config.token_file.parent().ok_or(AgentError::InvalidConfiguration)?)?;
+            verify_root_directory(
+                config
+                    .token_file
+                    .parent()
+                    .ok_or(AgentError::InvalidConfiguration)?,
+            )?;
             let token = read_root_only_file(&config.token_file, MAX_TOKEN_BYTES)?;
             let token = token.trim().to_owned();
             if token.len() < 32
@@ -231,9 +240,24 @@ mod agent {
                 return Err(AgentError::InvalidConfiguration);
             }
 
-            verify_root_directory(config.peer_registry_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
-            verify_root_directory(config.state_file.parent().ok_or(AgentError::InvalidConfiguration)?)?;
-            verify_root_directory_not_writable(config.peerctl_path.parent().ok_or(AgentError::InvalidConfiguration)?)?;
+            verify_root_directory(
+                config
+                    .peer_registry_path
+                    .parent()
+                    .ok_or(AgentError::InvalidConfiguration)?,
+            )?;
+            verify_root_directory(
+                config
+                    .state_file
+                    .parent()
+                    .ok_or(AgentError::InvalidConfiguration)?,
+            )?;
+            verify_root_directory_not_writable(
+                config
+                    .peerctl_path
+                    .parent()
+                    .ok_or(AgentError::InvalidConfiguration)?,
+            )?;
             verify_root_executable(&config.peerctl_path)?;
 
             let client = Client::builder()
@@ -285,7 +309,8 @@ mod agent {
             if bytes.is_empty() || bytes.len() > MAX_COMMAND_ENVELOPE_BYTES {
                 return Err(AgentError::InvalidResponse);
             }
-            let envelope = String::from_utf8(bytes.to_vec()).map_err(|_| AgentError::InvalidResponse)?;
+            let envelope =
+                String::from_utf8(bytes.to_vec()).map_err(|_| AgentError::InvalidResponse)?;
             Ok(Some(envelope))
         }
 
@@ -471,7 +496,9 @@ mod agent {
         if lines.len() != 4 || lines[0] != STATE_MAGIC {
             return Err(AgentError::StateCorrupt);
         }
-        let sequence = lines[1].parse::<u64>().map_err(|_| AgentError::StateCorrupt)?;
+        let sequence = lines[1]
+            .parse::<u64>()
+            .map_err(|_| AgentError::StateCorrupt)?;
         let command_id = if lines[2] == "-" {
             None
         } else if valid_command_id(lines[2]) {
@@ -487,7 +514,11 @@ mod agent {
         if (sequence == 0) != command_id.is_none() || !content.ends_with('\n') {
             return Err(AgentError::StateCorrupt);
         }
-        Ok(AgentState { sequence, command_id, result })
+        Ok(AgentState {
+            sequence,
+            command_id,
+            result,
+        })
     }
 
     fn valid_command_id(value: &str) -> bool {
@@ -503,16 +534,16 @@ mod agent {
         command_id: &str,
         result: &str,
     ) -> Result<(), AgentError> {
-        if sequence == 0
-            || !valid_command_id(command_id)
-            || !matches!(result, "applied" | "failed")
+        if sequence == 0 || !valid_command_id(command_id) || !matches!(result, "applied" | "failed")
         {
             return Err(AgentError::StateCorrupt);
         }
         let parent = path.parent().ok_or(AgentError::InvalidConfiguration)?;
         verify_root_directory(parent)?;
         match fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(AgentError::InsecureFile),
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(AgentError::InsecureFile)
+            }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return Err(AgentError::Io),
@@ -523,7 +554,8 @@ mod agent {
             Ok(metadata)
                 if metadata.file_type().is_symlink()
                     || metadata.uid() != 0
-                    || metadata.mode() & 0o077 != 0 => {
+                    || metadata.mode() & 0o077 != 0 =>
+            {
                 return Err(AgentError::InsecureFile)
             }
             Ok(_) => fs::remove_file(&temporary).map_err(|_| AgentError::Io)?,
@@ -542,8 +574,7 @@ mod agent {
             .and_then(|()| file.sync_all())
             .map_err(|_| AgentError::Io)?;
         fs::rename(&temporary, path).map_err(|_| AgentError::Io)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|_| AgentError::Io)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|_| AgentError::Io)?;
         File::open(parent)
             .and_then(|directory| directory.sync_all())
             .map_err(|_| AgentError::Io)?;
@@ -572,8 +603,12 @@ mod agent {
                 ipv4_address,
                 ipv6_address,
             } => {
-                let ipv4 = ipv4_address.strip_suffix("/32").ok_or(AgentError::InvalidCommand)?;
-                let ipv6 = ipv6_address.strip_suffix("/128").ok_or(AgentError::InvalidCommand)?;
+                let ipv4 = ipv4_address
+                    .strip_suffix("/32")
+                    .ok_or(AgentError::InvalidCommand)?;
+                let ipv6 = ipv6_address
+                    .strip_suffix("/128")
+                    .ok_or(AgentError::InvalidCommand)?;
                 command
                     .arg("add")
                     .arg("--public-key")

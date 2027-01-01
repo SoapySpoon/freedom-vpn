@@ -8,11 +8,11 @@
 //! this crate. The caller must run as Local System for DPAPI compatibility
 //! with the official WireGuard tunnel service.
 
+use freedom_secrets::{PrivateKey, PrivateKeyError};
 use freedom_windows_dpapi::DpapiError;
 #[cfg(windows)]
 use freedom_windows_dpapi::{protect_for_wireguard, unprotect_for_wireguard, MAX_ENCRYPTED_BYTES};
 use freedom_wireguard_config::WireGuardConfig;
-use freedom_secrets::{PrivateKey, PrivateKeyError};
 use std::fmt;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
@@ -46,26 +46,52 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedPlatform => formatter.write_str("protected config storage is Windows-only"),
+            Self::UnsupportedPlatform => {
+                formatter.write_str("protected config storage is Windows-only")
+            }
             Self::InvalidProgramDataPath => formatter.write_str("invalid ProgramData path"),
             Self::InvalidTunnelName => formatter.write_str("invalid tunnel name"),
-            Self::ReparsePoint => formatter.write_str("reparse points are not allowed in protected storage"),
+            Self::ReparsePoint => {
+                formatter.write_str("reparse points are not allowed in protected storage")
+            }
             Self::Io(message) => write!(formatter, "protected storage I/O failed: {message}"),
-            Self::AclCommandFailed(code) => write!(formatter, "failed to apply protected ACL (exit code {code:?})"),
-            Self::ConfigAlreadyExists => formatter.write_str("protected tunnel configuration already exists"),
-            Self::ConfigMissing => formatter.write_str("protected tunnel configuration does not exist"),
-            Self::ConfigTooLarge => formatter.write_str("protected tunnel configuration exceeds the size limit"),
+            Self::AclCommandFailed(code) => write!(
+                formatter,
+                "failed to apply protected ACL (exit code {code:?})"
+            ),
+            Self::ConfigAlreadyExists => {
+                formatter.write_str("protected tunnel configuration already exists")
+            }
+            Self::ConfigMissing => {
+                formatter.write_str("protected tunnel configuration does not exist")
+            }
+            Self::ConfigTooLarge => {
+                formatter.write_str("protected tunnel configuration exceeds the size limit")
+            }
             Self::SecretAlreadyExists => formatter.write_str("protected secret already exists"),
             Self::SecretMissing => formatter.write_str("protected secret does not exist"),
             Self::SecretTooLarge => formatter.write_str("protected secret exceeds the size limit"),
             Self::InvalidSecret => formatter.write_str("protected secret has an invalid format"),
-            Self::ScriptTooLarge => formatter.write_str("embedded firewall script exceeds the size limit"),
-            Self::DirectorySequenceRollback => formatter.write_str("gateway directory sequence rollback was rejected"),
-            Self::InvalidDirectorySequence => formatter.write_str("protected gateway directory sequence state is invalid"),
-            Self::LeaseSequenceRollback => formatter.write_str("client lease sequence rollback was rejected"),
-            Self::InvalidLeaseSequence => formatter.write_str("protected client lease sequence state is invalid"),
-            Self::LeaseKeyMismatch => formatter.write_str("stored client lease sequence belongs to a different client key"),
-            Self::InvalidWireGuardConfiguration => formatter.write_str("stored WireGuard configuration is invalid"),
+            Self::ScriptTooLarge => {
+                formatter.write_str("embedded firewall script exceeds the size limit")
+            }
+            Self::DirectorySequenceRollback => {
+                formatter.write_str("gateway directory sequence rollback was rejected")
+            }
+            Self::InvalidDirectorySequence => {
+                formatter.write_str("protected gateway directory sequence state is invalid")
+            }
+            Self::LeaseSequenceRollback => {
+                formatter.write_str("client lease sequence rollback was rejected")
+            }
+            Self::InvalidLeaseSequence => {
+                formatter.write_str("protected client lease sequence state is invalid")
+            }
+            Self::LeaseKeyMismatch => formatter
+                .write_str("stored client lease sequence belongs to a different client key"),
+            Self::InvalidWireGuardConfiguration => {
+                formatter.write_str("stored WireGuard configuration is invalid")
+            }
             Self::PrivateKey(_) => formatter.write_str("stored WireGuard private key is invalid"),
             Self::Dpapi(error) => write!(formatter, "DPAPI operation failed: {error}"),
         }
@@ -81,7 +107,10 @@ impl From<DpapiError> for StoreError {
 }
 
 fn valid_registration_token(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (byte >= b'a' && byte <= b'f'))
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (byte >= b'a' && byte <= b'f'))
 }
 
 fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
@@ -101,8 +130,8 @@ mod imp {
     use super::*;
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Write};
-    use std::path::Path;
     use std::os::windows::fs::MetadataExt;
+    use std::path::Path;
     use std::process::Command;
 
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
@@ -153,7 +182,9 @@ mod imp {
             plaintext_config: &[u8],
         ) -> Result<PathBuf, StoreError> {
             validate_tunnel_name(tunnel_name)?;
-            if plaintext_config.is_empty() || plaintext_config.len() > freedom_windows_dpapi::MAX_CONFIG_BYTES {
+            if plaintext_config.is_empty()
+                || plaintext_config.len() > freedom_windows_dpapi::MAX_CONFIG_BYTES
+            {
                 return Err(StoreError::ConfigTooLarge);
             }
 
@@ -213,7 +244,8 @@ mod imp {
         pub fn load_registration_token(&self) -> Result<Zeroizing<String>, StoreError> {
             let encrypted = self.read_secret_blob("registration-token")?;
             let plaintext = unprotect_for_wireguard(&encrypted, "FREEDOM-REG")?;
-            let token = String::from_utf8(plaintext.to_vec()).map_err(|_| StoreError::InvalidSecret)?;
+            let token =
+                String::from_utf8(plaintext.to_vec()).map_err(|_| StoreError::InvalidSecret)?;
             if !valid_registration_token(&token) {
                 return Err(StoreError::InvalidSecret);
             }
@@ -239,7 +271,12 @@ mod imp {
             self.remove_secret_blob("registration-token")
         }
 
-        fn write_secret_blob(&self, name: &str, description: &str, plaintext: &[u8]) -> Result<(), StoreError> {
+        fn write_secret_blob(
+            &self,
+            name: &str,
+            description: &str,
+            plaintext: &[u8],
+        ) -> Result<(), StoreError> {
             if plaintext.is_empty() || plaintext.len() > 1024 {
                 return Err(StoreError::SecretTooLarge);
             }
@@ -250,7 +287,9 @@ mod imp {
             let path = self.directory.join(format!("{name}.dpapi"));
             let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(file) => file,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err(StoreError::SecretAlreadyExists),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(StoreError::SecretAlreadyExists)
+                }
                 Err(error) => return Err(StoreError::Io(error.to_string())),
             };
             if let Err(error) = file.write_all(&encrypted).and_then(|()| file.sync_all()) {
@@ -265,7 +304,9 @@ mod imp {
             let path = self.directory.join(format!("{name}.dpapi"));
             let metadata = match fs::symlink_metadata(&path) {
                 Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(StoreError::SecretMissing),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(StoreError::SecretMissing)
+                }
                 Err(error) => return Err(StoreError::Io(error.to_string())),
             };
             if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -276,7 +317,9 @@ mod imp {
             }
             let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
             let mut encrypted = Vec::with_capacity(metadata.len() as usize);
-            file.take(4097).read_to_end(&mut encrypted).map_err(|error| StoreError::Io(error.to_string()))?;
+            file.take(4097)
+                .read_to_end(&mut encrypted)
+                .map_err(|error| StoreError::Io(error.to_string()))?;
             if encrypted.is_empty() || encrypted.len() > 4096 {
                 return Err(StoreError::SecretTooLarge);
             }
@@ -286,9 +329,13 @@ mod imp {
         fn remove_secret_blob(&self, name: &str) -> Result<(), StoreError> {
             let path = self.directory.join(format!("{name}.dpapi"));
             match fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => return Err(StoreError::ReparsePoint),
+                Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+                    return Err(StoreError::ReparsePoint)
+                }
                 Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(StoreError::SecretMissing),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(StoreError::SecretMissing)
+                }
                 Err(error) => return Err(StoreError::Io(error.to_string())),
             }
             fs::remove_file(&path).map_err(|error| StoreError::Io(error.to_string()))
@@ -355,8 +402,8 @@ mod imp {
             if bytes.len() > 64 {
                 return Err(StoreError::InvalidDirectorySequence);
             }
-            let text = std::str::from_utf8(&bytes)
-                .map_err(|_| StoreError::InvalidDirectorySequence)?;
+            let text =
+                std::str::from_utf8(&bytes).map_err(|_| StoreError::InvalidDirectorySequence)?;
             let mut lines = text.lines();
             if lines.next() != Some("FREEDOM-DIRECTORY-SEQUENCE-V1") {
                 return Err(StoreError::InvalidDirectorySequence);
@@ -391,13 +438,13 @@ mod imp {
             let file = File::open(&path).map_err(|error| StoreError::Io(error.to_string()))?;
             let mut bounded = file.take(257);
             let mut bytes = Vec::new();
-            bounded.read_to_end(&mut bytes)
+            bounded
+                .read_to_end(&mut bytes)
                 .map_err(|error| StoreError::Io(error.to_string()))?;
             if bytes.len() > 256 {
                 return Err(StoreError::InvalidLeaseSequence);
             }
-            let text = std::str::from_utf8(&bytes)
-                .map_err(|_| StoreError::InvalidLeaseSequence)?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| StoreError::InvalidLeaseSequence)?;
             let mut lines = text.lines();
             if lines.next() != Some("FREEDOM-CLIENT-LEASE-SEQUENCE-V1") {
                 return Err(StoreError::InvalidLeaseSequence);
@@ -406,7 +453,8 @@ mod imp {
             if stored_key != expected_client_public_key {
                 return Err(StoreError::LeaseKeyMismatch);
             }
-            let sequence = lines.next()
+            let sequence = lines
+                .next()
                 .ok_or(StoreError::InvalidLeaseSequence)?
                 .parse::<u64>()
                 .map_err(|_| StoreError::InvalidLeaseSequence)?;
@@ -435,9 +483,8 @@ mod imp {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(StoreError::Io(error.to_string())),
             }
-            let contents = format!(
-                "FREEDOM-CLIENT-LEASE-SEQUENCE-V1\n{client_public_key}\n{sequence}\n"
-            );
+            let contents =
+                format!("FREEDOM-CLIENT-LEASE-SEQUENCE-V1\n{client_public_key}\n{sequence}\n");
             let mut file = OpenOptions::new()
                 .write(true)
                 .create(true)
@@ -479,7 +526,6 @@ mod imp {
                 .map_err(|error| StoreError::Io(error.to_string()))?;
             Ok(())
         }
-
 
         /// Remove the encrypted file after the tunnel service has stopped.
         pub fn remove_config(&self, tunnel_name: &str) -> Result<(), StoreError> {
@@ -548,7 +594,6 @@ mod imp {
             StoreError::Io(error.to_string())
         }
     }
-
 }
 
 #[cfg(windows)]
@@ -571,10 +616,7 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
-    pub fn read_wireguard_private_key(
-        &self,
-        _tunnel_name: &str,
-    ) -> Result<PrivateKey, StoreError> {
+    pub fn read_wireguard_private_key(&self, _tunnel_name: &str) -> Result<PrivateKey, StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
 
@@ -582,11 +624,21 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
-    pub fn save_registration_token(&self, _token: &str) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
-    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, StoreError> { Err(StoreError::UnsupportedPlatform) }
-    pub fn save_client_private_key(&self, _private_key: &PrivateKey) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
-    pub fn load_client_private_key(&self) -> Result<PrivateKey, StoreError> { Err(StoreError::UnsupportedPlatform) }
-    pub fn remove_registration_token(&self) -> Result<(), StoreError> { Err(StoreError::UnsupportedPlatform) }
+    pub fn save_registration_token(&self, _token: &str) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn save_client_private_key(&self, _private_key: &PrivateKey) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn load_client_private_key(&self) -> Result<PrivateKey, StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
+    pub fn remove_registration_token(&self) -> Result<(), StoreError> {
+        Err(StoreError::UnsupportedPlatform)
+    }
 
     pub fn write_firewall_script(&self, _script: &str) -> Result<PathBuf, StoreError> {
         Err(StoreError::UnsupportedPlatform)
@@ -617,16 +669,14 @@ impl ProtectedConfigStore {
         Err(StoreError::UnsupportedPlatform)
     }
 
-
-
     pub fn remove_config(&self, _tunnel_name: &str) -> Result<(), StoreError> {
         Err(StoreError::UnsupportedPlatform)
     }
 }
 
 fn extract_private_key(plaintext: &[u8]) -> Result<PrivateKey, StoreError> {
-    let text = std::str::from_utf8(plaintext)
-        .map_err(|_| StoreError::InvalidWireGuardConfiguration)?;
+    let text =
+        std::str::from_utf8(plaintext).map_err(|_| StoreError::InvalidWireGuardConfiguration)?;
     let mut in_interface = false;
     let mut interface_seen = false;
     let mut peer_seen = false;
@@ -669,27 +719,27 @@ fn extract_private_key(plaintext: &[u8]) -> Result<PrivateKey, StoreError> {
     PrivateKey::from_base64(encoded_key).map_err(StoreError::PrivateKey)
 }
 
-    #[test]
-    fn extracts_private_key_from_interface_only() {
-        let config = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
-        let key = extract_private_key(config).unwrap();
-        assert_eq!(format!("{key:?}"), "PrivateKey([REDACTED])");
-    }
+#[test]
+fn extracts_private_key_from_interface_only() {
+    let config = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
+    let key = extract_private_key(config).unwrap();
+    assert_eq!(format!("{key:?}"), "PrivateKey([REDACTED])");
+}
 
-    #[test]
-    fn rejects_private_key_outside_interface_or_duplicate() {
-        let outside = b"[Interface]\nAddress = 10.8.0.2/32\n[Peer]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
-        assert_eq!(
-            extract_private_key(outside),
-            Err(StoreError::InvalidWireGuardConfiguration)
-        );
+#[test]
+fn rejects_private_key_outside_interface_or_duplicate() {
+    let outside = b"[Interface]\nAddress = 10.8.0.2/32\n[Peer]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
+    assert_eq!(
+        extract_private_key(outside),
+        Err(StoreError::InvalidWireGuardConfiguration)
+    );
 
-        let duplicate = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
-        assert_eq!(
-            extract_private_key(duplicate),
-            Err(StoreError::InvalidWireGuardConfiguration)
-        );
-    }
+    let duplicate = b"[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n";
+    assert_eq!(
+        extract_private_key(duplicate),
+        Err(StoreError::InvalidWireGuardConfiguration)
+    );
+}
 
 #[cfg(test)]
 mod tests {
@@ -710,10 +760,7 @@ mod tests {
             validate_tunnel_name("../freedom"),
             Err(StoreError::InvalidTunnelName)
         );
-        assert_eq!(
-            validate_tunnel_name(""),
-            Err(StoreError::InvalidTunnelName)
-        );
+        assert_eq!(validate_tunnel_name(""), Err(StoreError::InvalidTunnelName));
     }
 
     #[cfg(not(windows))]

@@ -12,9 +12,9 @@ use base64::Engine;
 use freedom_config::{ClientConfig, ConfigError};
 use freedom_secrets::PrivateKey;
 use ipnet::{Ipv4Net, Ipv6Net};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::collections::HashSet;
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use zeroize::Zeroizing;
 
 pub const DEFAULT_MTU: u16 = 1420;
@@ -124,13 +124,21 @@ fn validate_interface_addresses(
         return Err(WireGuardConfigError::TooManyInterfaceAddresses);
     }
 
-    let ipv4_network: Ipv4Net = gateway.client_ipv4_network.parse()
+    let ipv4_network: Ipv4Net = gateway
+        .client_ipv4_network
+        .parse()
         .map_err(|_| WireGuardConfigError::InvalidGatewayNetwork)?;
-    let ipv6_network: Ipv6Net = gateway.client_ipv6_prefix.parse()
+    let ipv6_network: Ipv6Net = gateway
+        .client_ipv6_prefix
+        .parse()
         .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
-    let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
+    let server_ipv4: Ipv4Addr = gateway
+        .server_ipv4_address
+        .parse()
         .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
-    let server_ipv6: Ipv6Addr = gateway.server_ipv6_address.parse()
+    let server_ipv6: Ipv6Addr = gateway
+        .server_ipv6_address
+        .parse()
         .map_err(|_| WireGuardConfigError::GatewayNotFound)?;
 
     let mut seen = HashSet::with_capacity(addresses.len());
@@ -149,10 +157,14 @@ fn validate_interface_addresses(
             .map_err(|_| WireGuardConfigError::InvalidInterfaceAddress(address.clone()))?;
 
         if ip.to_string() != ip_text || prefix.to_string() != prefix_text {
-            return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
+            return Err(WireGuardConfigError::InvalidInterfaceAddress(
+                address.clone(),
+            ));
         }
         if !seen.insert(ip) {
-            return Err(WireGuardConfigError::DuplicateInterfaceAddress(address.clone()));
+            return Err(WireGuardConfigError::DuplicateInterfaceAddress(
+                address.clone(),
+            ));
         }
 
         match ip {
@@ -166,7 +178,9 @@ fn validate_interface_addresses(
                     || value.is_multicast()
                     || value.is_loopback()
                 {
-                    return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
+                        address.clone(),
+                    ));
                 }
                 has_ipv4 = true;
             }
@@ -179,7 +193,9 @@ fn validate_interface_addresses(
                     || value.is_multicast()
                     || value.is_loopback()
                 {
-                    return Err(WireGuardConfigError::InvalidInterfaceAddress(address.clone()));
+                    return Err(WireGuardConfigError::InvalidInterfaceAddress(
+                        address.clone(),
+                    ));
                 }
                 has_ipv6 = true;
             }
@@ -247,8 +263,14 @@ mod tests {
     fn rejects_missing_ipv6_interface_address() {
         let only_ipv4 = vec!["10.8.0.2/32".into()];
         assert_eq!(
-            generate(&config(), "gateway-east", &private_key(), &only_ipv4, DEFAULT_MTU)
-                .unwrap_err(),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &only_ipv4,
+                DEFAULT_MTU
+            )
+            .unwrap_err(),
             WireGuardConfigError::MissingIpv6Address
         );
     }
@@ -257,8 +279,14 @@ mod tests {
     fn rejects_missing_ipv4_interface_address() {
         let only_ipv6 = vec!["fd00:8::2/128".into()];
         assert_eq!(
-            generate(&config(), "gateway-east", &private_key(), &only_ipv6, DEFAULT_MTU)
-                .unwrap_err(),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &only_ipv6,
+                DEFAULT_MTU
+            )
+            .unwrap_err(),
             WireGuardConfigError::MissingIpv4Address
         );
     }
@@ -269,8 +297,14 @@ mod tests {
             .map(|index| format!("10.8.0.{}/32", index + 1))
             .collect::<Vec<_>>();
         assert_eq!(
-            generate(&config(), "gateway-east", &private_key(), &too_many, DEFAULT_MTU)
-                .unwrap_err(),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &too_many,
+                DEFAULT_MTU
+            )
+            .unwrap_err(),
             WireGuardConfigError::TooManyInterfaceAddresses
         );
     }
@@ -279,7 +313,13 @@ mod tests {
     fn rejects_invalid_interface_prefix() {
         let invalid = vec!["10.8.0.2/33".into(), "fd00:8::2/128".into()];
         assert!(matches!(
-            generate(&config(), "gateway-east", &private_key(), &invalid, DEFAULT_MTU),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &invalid,
+                DEFAULT_MTU
+            ),
             Err(WireGuardConfigError::InvalidInterfaceAddress(_))
         ));
     }
@@ -288,7 +328,13 @@ mod tests {
     fn rejects_interface_addresses_outside_gateway_subnets() {
         let outside = vec!["10.9.0.2/32".into(), "fd00:8::2/128".into()];
         assert!(matches!(
-            generate(&config(), "gateway-east", &private_key(), &outside, DEFAULT_MTU),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &outside,
+                DEFAULT_MTU
+            ),
             Err(WireGuardConfigError::InvalidInterfaceAddress(_))
         ));
     }
@@ -297,7 +343,13 @@ mod tests {
     fn rejects_gateway_resolver_as_client_interface_address() {
         let server_address = vec!["10.8.0.1/32".into(), "fd00:8::2/128".into()];
         assert!(matches!(
-            generate(&config(), "gateway-east", &private_key(), &server_address, DEFAULT_MTU),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &server_address,
+                DEFAULT_MTU
+            ),
             Err(WireGuardConfigError::InvalidInterfaceAddress(_))
         ));
     }
@@ -310,7 +362,13 @@ mod tests {
             "fd00:8::2/128".into(),
         ];
         assert!(matches!(
-            generate(&config(), "gateway-east", &private_key(), &duplicate, DEFAULT_MTU),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &duplicate,
+                DEFAULT_MTU
+            ),
             Err(WireGuardConfigError::DuplicateInterfaceAddress(_))
         ));
     }
@@ -318,8 +376,14 @@ mod tests {
     #[test]
     fn rejects_out_of_range_mtu() {
         assert_eq!(
-            generate(&config(), "gateway-east", &private_key(), &addresses(), 1200)
-                .unwrap_err(),
+            generate(
+                &config(),
+                "gateway-east",
+                &private_key(),
+                &addresses(),
+                1200
+            )
+            .unwrap_err(),
             WireGuardConfigError::InvalidMtu(1200)
         );
     }
@@ -327,8 +391,14 @@ mod tests {
     #[test]
     fn rejects_unknown_gateway() {
         assert_eq!(
-            generate(&config(), "unknown", &private_key(), &addresses(), DEFAULT_MTU)
-                .unwrap_err(),
+            generate(
+                &config(),
+                "unknown",
+                &private_key(),
+                &addresses(),
+                DEFAULT_MTU
+            )
+            .unwrap_err(),
             WireGuardConfigError::GatewayNotFound
         );
     }

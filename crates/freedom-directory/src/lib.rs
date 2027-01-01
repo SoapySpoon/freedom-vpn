@@ -179,13 +179,11 @@ impl VerifiedDirectory {
     /// The selected gateway becomes the default, and the signed DNS resolver
     /// list is carried into the generated WireGuard configuration.
     pub fn client_config(&self, default_gateway: &str) -> Result<ClientConfig, DirectoryError> {
-        let selected_gateway = self
-            .gateway(default_gateway)
-            .ok_or_else(|| {
-                DirectoryError::InvalidGatewayConfiguration(
-                    ConfigError::DefaultGatewayMissing(default_gateway.to_owned()),
-                )
-            })?;
+        let selected_gateway = self.gateway(default_gateway).ok_or_else(|| {
+            DirectoryError::InvalidGatewayConfiguration(ConfigError::DefaultGatewayMissing(
+                default_gateway.to_owned(),
+            ))
+        })?;
         let config = ClientConfig {
             schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
             default_gateway: default_gateway.to_owned(),
@@ -254,7 +252,16 @@ fn validate_payload(
         schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
         default_gateway,
         dns_mode: DnsMode::TunnelOnly,
-        dns_servers: payload.gateways.first().map(|gateway| vec![gateway.server_ipv4_address.clone(), gateway.server_ipv6_address.clone()]).unwrap_or_default(),
+        dns_servers: payload
+            .gateways
+            .first()
+            .map(|gateway| {
+                vec![
+                    gateway.server_ipv4_address.clone(),
+                    gateway.server_ipv6_address.clone(),
+                ]
+            })
+            .unwrap_or_default(),
         gateways: payload.gateways.clone(),
     };
     config
@@ -307,7 +314,13 @@ mod tests {
         let envelope = signed_envelope(PAYLOAD, &key);
         let mut verifier = DirectoryVerifier::new(key.verifying_key().to_bytes(), None);
 
-        assert_eq!(verifier.verify_and_advance(&envelope, 1500).unwrap().sequence(), 4);
+        assert_eq!(
+            verifier
+                .verify_and_advance(&envelope, 1500)
+                .unwrap()
+                .sequence(),
+            4
+        );
         assert_eq!(verifier.last_accepted_sequence(), Some(4));
         assert_eq!(
             verifier.verify_and_advance(&envelope, 1500),
@@ -323,13 +336,8 @@ mod tests {
     fn verifies_valid_signed_directory() {
         let key = root_key();
         let envelope = signed_envelope(PAYLOAD, &key);
-        let verified = VerifiedDirectory::verify(
-            &envelope,
-            &key.verifying_key().to_bytes(),
-            1500,
-            4,
-        )
-        .unwrap();
+        let verified =
+            VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 4).unwrap();
         assert_eq!(verified.sequence(), 4);
         assert_eq!(verified.gateways()[0].id, "gateway-test");
     }
@@ -385,13 +393,12 @@ mod tests {
     fn verified_directory_builds_gateway_specific_dns_configuration() {
         let key = SigningKey::from_bytes(&[7_u8; 32]);
         let envelope = signed_envelope(PAYLOAD, &key);
-        let verified = VerifiedDirectory::verify(
-            &envelope,
-            key.verifying_key().as_bytes(),
-            1500,
-            1,
-        ).expect("valid signed directory");
-        let config = verified.client_config("gateway-test").expect("gateway config");
+        let verified =
+            VerifiedDirectory::verify(&envelope, key.verifying_key().as_bytes(), 1500, 1)
+                .expect("valid signed directory");
+        let config = verified
+            .client_config("gateway-test")
+            .expect("gateway config");
         assert_eq!(config.dns_servers, vec!["10.8.0.1", "fd00:8::1"]);
         assert_eq!(config.default_gateway, "gateway-test");
     }
@@ -399,11 +406,14 @@ mod tests {
     #[test]
     fn rejects_empty_gateway_list() {
         let key = root_key();
-        let payload = r#"{"schema_version":3,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
+        let payload =
+            r#"{"schema_version":3,"sequence":4,"issued_at":1000,"expires_at":2000,"gateways":[]}"#;
         let envelope = signed_envelope(&payload, &key);
         assert_eq!(
             VerifiedDirectory::verify(&envelope, &key.verifying_key().to_bytes(), 1500, 0),
-            Err(DirectoryError::InvalidGatewayConfiguration(ConfigError::NoGateways))
+            Err(DirectoryError::InvalidGatewayConfiguration(
+                ConfigError::NoGateways
+            ))
         );
     }
 
@@ -444,7 +454,8 @@ mod tests {
     #[test]
     fn rejects_not_yet_valid_directory() {
         let key = root_key();
-        let payload = PAYLOAD.replace("\"issued_at\": 1000", "\"issued_at\": 2000")
+        let payload = PAYLOAD
+            .replace("\"issued_at\": 1000", "\"issued_at\": 2000")
             .replace("\"expires_at\": 2000", "\"expires_at\": 3000");
         let envelope = signed_envelope(&payload, &key);
         assert_eq!(
@@ -458,7 +469,7 @@ mod tests {
         let key = root_key();
         let payload = PAYLOAD.replace(
             "\"schema_version\": 3,",
-            "\"schema_version\": 3, \"unexpected\": true,"
+            "\"schema_version\": 3, \"unexpected\": true,",
         );
         let envelope = signed_envelope(&payload, &key);
         assert!(matches!(

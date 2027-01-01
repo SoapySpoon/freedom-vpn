@@ -171,8 +171,7 @@ pub fn sign_lease(
         &payload.client_public_key,
         directory,
     )?;
-    let payload_bytes =
-        serde_json::to_vec(payload).map_err(|_| LeaseError::InvalidEnvelope)?;
+    let payload_bytes = serde_json::to_vec(payload).map_err(|_| LeaseError::InvalidEnvelope)?;
     if payload_bytes.is_empty() || payload_bytes.len() > MAX_LEASE_PAYLOAD_BYTES {
         return Err(LeaseError::PayloadTooLarge);
     }
@@ -185,8 +184,7 @@ pub fn sign_lease(
         payload: STANDARD.encode(&payload_bytes),
         signature: STANDARD.encode(signature.to_bytes()),
     };
-    let encoded =
-        serde_json::to_string(&envelope).map_err(|_| LeaseError::InvalidEnvelope)?;
+    let encoded = serde_json::to_string(&envelope).map_err(|_| LeaseError::InvalidEnvelope)?;
     if encoded.len() > MAX_LEASE_ENVELOPE_BYTES {
         return Err(LeaseError::EnvelopeTooLarge);
     }
@@ -218,11 +216,7 @@ fn validate_payload(
     if payload.expires_at - payload.issued_at > MAX_LEASE_LIFETIME_SECS {
         return Err(LeaseError::LifetimeTooLong);
     }
-    if payload
-        .issued_at
-        .saturating_sub(now_unix_secs)
-        > MAX_FUTURE_ISSUED_AT_SKEW_SECS
-    {
+    if payload.issued_at.saturating_sub(now_unix_secs) > MAX_FUTURE_ISSUED_AT_SKEW_SECS {
         return Err(LeaseError::NotYetValid);
     }
     if now_unix_secs >= payload.expires_at {
@@ -301,7 +295,10 @@ fn validate_public_key(value: &str) -> Result<(), LeaseError> {
     let decoded = STANDARD
         .decode(value)
         .map_err(|_| LeaseError::InvalidClientPublicKey)?;
-    if decoded.len() != 32 || decoded.iter().all(|byte| *byte == 0) || STANDARD.encode(&decoded) != value {
+    if decoded.len() != 32
+        || decoded.iter().all(|byte| *byte == 0)
+        || STANDARD.encode(&decoded) != value
+    {
         return Err(LeaseError::InvalidClientPublicKey);
     }
     Ok(())
@@ -341,13 +338,10 @@ mod tests {
         let envelope = json!({
             "payload": STANDARD.encode(bytes),
             "signature": STANDARD.encode(signature.to_bytes())
-        }).to_string();
-        let directory = VerifiedDirectory::verify(
-            &envelope,
-            key.verifying_key().as_bytes(),
-            1500,
-            1,
-        ).unwrap();
+        })
+        .to_string();
+        let directory =
+            VerifiedDirectory::verify(&envelope, key.verifying_key().as_bytes(), 1500, 1).unwrap();
         (directory, key)
     }
 
@@ -381,10 +375,14 @@ mod tests {
             1,
             &client_public_key(),
             &directory,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(verified.gateway_id(), "gateway-test");
-        assert_eq!(verified.interface_addresses(), ["10.8.0.2/32", "fd00:8::2/128"]);
+        assert_eq!(
+            verified.interface_addresses(),
+            ["10.8.0.2/32", "fd00:8::2/128"]
+        );
     }
 
     #[test]

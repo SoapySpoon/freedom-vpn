@@ -33,7 +33,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o077 != 0 {
-            return Err("offline signing key file permissions must deny group and other access".into());
+            return Err(
+                "offline signing key file permissions must deny group and other access".into(),
+            );
         }
     }
 
@@ -41,6 +43,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut seed = Zeroizing::new([0_u8; 32]);
     file.read_exact(&mut *seed)?;
     let signing_key = SigningKey::from_bytes(&*seed);
-    println!("{}", STANDARD.encode(signing_key.verifying_key().to_bytes()));
+    println!(
+        "{}",
+        STANDARD.encode(signing_key.verifying_key().to_bytes())
+    );
     Ok(())
 }

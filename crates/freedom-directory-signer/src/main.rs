@@ -41,7 +41,9 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments = env::args_os().skip(1).collect::<Vec<_>>();
     if arguments.len() != 2 {
-        return Err("usage: freedom-directory-sign <payload.json> <offline-signing-key.raw>".into());
+        return Err(
+            "usage: freedom-directory-sign <payload.json> <offline-signing-key.raw>".into(),
+        );
     }
 
     let payload_path = Path::new(&arguments[0]);
@@ -55,7 +57,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o077 != 0 {
-            return Err("offline signing key file permissions must deny group and other access".into());
+            return Err(
+                "offline signing key file permissions must deny group and other access".into(),
+            );
         }
     }
 
@@ -89,7 +93,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn validate_payload(payload: &DirectoryPayload, now: u64) -> Result<(), Box<dyn std::error::Error>> {
+fn validate_payload(
+    payload: &DirectoryPayload,
+    now: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
     if payload.schema_version != DIRECTORY_SCHEMA_VERSION {
         return Err("unsupported gateway-directory schema version".into());
     }
@@ -118,7 +125,16 @@ fn validate_payload(payload: &DirectoryPayload, now: u64) -> Result<(), Box<dyn 
         schema_version: freedom_config::CURRENT_SCHEMA_VERSION,
         default_gateway,
         dns_mode: DnsMode::TunnelOnly,
-        dns_servers: payload.gateways.first().map(|gateway| vec![gateway.server_ipv4_address.clone(), gateway.server_ipv6_address.clone()]).unwrap_or_default(),
+        dns_servers: payload
+            .gateways
+            .first()
+            .map(|gateway| {
+                vec![
+                    gateway.server_ipv4_address.clone(),
+                    gateway.server_ipv6_address.clone(),
+                ]
+            })
+            .unwrap_or_default(),
         gateways: payload.gateways.clone(),
     };
     config.validate()?;

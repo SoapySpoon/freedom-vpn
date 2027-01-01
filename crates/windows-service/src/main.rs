@@ -11,8 +11,8 @@
 #[cfg(windows)]
 mod windows_service_host {
     use freedom_protocol::{
-        ClientCommand, ClientFrame, PROTOCOL_VERSION, RejectionCode, ReportedState,
-        ServerFrame, ServerResponse,
+        ClientCommand, ClientFrame, RejectionCode, ReportedState, ServerFrame, ServerResponse,
+        PROTOCOL_VERSION,
     };
     use freedom_windows_ipc::run_server;
     use std::ffi::OsString;
@@ -21,8 +21,8 @@ mod windows_service_host {
     use windows_service::{
         define_windows_service,
         service::{
-            ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState,
-            ServiceStatus, ServiceType,
+            ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
+            ServiceType,
         },
         service_control_handler::{self, ServiceControlHandlerResult},
         service_dispatcher,
@@ -42,17 +42,15 @@ mod windows_service_host {
 
     fn run_service() -> windows_service::Result<()> {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let status_handle = service_control_handler::register(
-            SERVICE_NAME,
-            move |control| match control {
+        let status_handle =
+            service_control_handler::register(SERVICE_NAME, move |control| match control {
                 ServiceControl::Stop | ServiceControl::Shutdown => {
                     let _ = shutdown_tx.send(true);
                     ServiceControlHandlerResult::NoError
                 }
                 ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
                 _ => ServiceControlHandlerResult::NotImplemented,
-            },
-        )?;
+            })?;
 
         status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,

@@ -7,9 +7,9 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use serde::Deserialize;
 use std::collections::HashSet;
-use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub const CURRENT_SCHEMA_VERSION: u32 = 2;
@@ -126,11 +126,15 @@ impl ClientConfig {
             }
 
             let ipv4_network = match gateway.client_ipv4_network.parse::<IpNet>() {
-                Ok(IpNet::V4(network)) if network.to_string() == gateway.client_ipv4_network => network,
+                Ok(IpNet::V4(network)) if network.to_string() == gateway.client_ipv4_network => {
+                    network
+                }
                 _ => return Err(ConfigError::InvalidClientSubnet(gateway.id.clone())),
             };
             let ipv6_network = match gateway.client_ipv6_prefix.parse::<IpNet>() {
-                Ok(IpNet::V6(network)) if network.to_string() == gateway.client_ipv6_prefix => network,
+                Ok(IpNet::V6(network)) if network.to_string() == gateway.client_ipv6_prefix => {
+                    network
+                }
                 _ => return Err(ConfigError::InvalidClientSubnet(gateway.id.clone())),
             };
             if !(16..=30).contains(&ipv4_network.prefix_len())
@@ -138,9 +142,13 @@ impl ClientConfig {
             {
                 return Err(ConfigError::InvalidClientSubnet(gateway.id.clone()));
             }
-            let server_ipv4: Ipv4Addr = gateway.server_ipv4_address.parse()
+            let server_ipv4: Ipv4Addr = gateway
+                .server_ipv4_address
+                .parse()
                 .map_err(|_| ConfigError::InvalidServerAddress(gateway.id.clone()))?;
-            let server_ipv6: Ipv6Addr = gateway.server_ipv6_address.parse()
+            let server_ipv6: Ipv6Addr = gateway
+                .server_ipv6_address
+                .parse()
                 .map_err(|_| ConfigError::InvalidServerAddress(gateway.id.clone()))?;
 
             if server_ipv4.to_string() != gateway.server_ipv4_address
@@ -271,7 +279,7 @@ mod tests {
     fn rejects_missing_dns_servers() {
         let input = VALID.replace(
             "\"dns_servers\": [\"10.8.0.1\", \"fd00:8::1\"],",
-            "\"dns_servers\": [],"
+            "\"dns_servers\": [],",
         );
         assert_eq!(ClientConfig::parse(&input), Err(ConfigError::NoDnsServers));
     }
@@ -289,9 +297,12 @@ mod tests {
     fn rejects_unknown_fields() {
         let input = VALID.replace(
             "\"schema_version\": 2,",
-            "\"schema_version\": 2, \"unexpected\": true,"
+            "\"schema_version\": 2, \"unexpected\": true,",
         );
-        assert!(matches!(ClientConfig::parse(&input), Err(ConfigError::Json(_))));
+        assert!(matches!(
+            ClientConfig::parse(&input),
+            Err(ConfigError::Json(_))
+        ));
     }
 
     #[test]
@@ -317,7 +328,10 @@ mod tests {
 
     #[test]
     fn rejects_missing_default_gateway() {
-        let input = VALID.replace("\"default_gateway\": \"test-gateway\"", "\"default_gateway\": \"missing-gateway\"");
+        let input = VALID.replace(
+            "\"default_gateway\": \"test-gateway\"",
+            "\"default_gateway\": \"missing-gateway\"",
+        );
         assert_eq!(
             ClientConfig::parse(&input),
             Err(ConfigError::DefaultGatewayMissing("missing-gateway".into()))
@@ -365,14 +379,16 @@ mod tests {
     #[test]
     fn rejects_invalid_or_zero_public_keys() {
         assert!(!validate_public_key("not-base64"));
-        assert!(!validate_public_key("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
+        assert!(!validate_public_key(
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        ));
     }
 
     #[test]
     fn rejects_dns_server_outside_selected_gateway() {
         let input = VALID.replace(
             "\"dns_servers\": [\"10.8.0.1\", \"fd00:8::1\"]",
-            "\"dns_servers\": [\"1.1.1.1\"]"
+            "\"dns_servers\": [\"1.1.1.1\"]",
         );
         assert_eq!(
             ClientConfig::parse(&input),
@@ -384,7 +400,7 @@ mod tests {
     fn rejects_gateway_server_address_outside_its_subnet() {
         let input = VALID.replace(
             "\"server_ipv4_address\": \"10.8.0.1\"",
-            "\"server_ipv4_address\": \"10.9.0.1\""
+            "\"server_ipv4_address\": \"10.9.0.1\"",
         );
         assert_eq!(
             ClientConfig::parse(&input),

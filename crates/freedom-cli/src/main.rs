@@ -3,7 +3,7 @@
 use freedom_protocol::ClientCommand;
 #[cfg(windows)]
 use freedom_protocol::{
-    ClientFrame, PROTOCOL_VERSION, RejectionCode, ReportedState, ServerResponse,
+    ClientFrame, RejectionCode, ReportedState, ServerResponse, PROTOCOL_VERSION,
 };
 use std::env;
 
@@ -20,11 +20,9 @@ fn run() -> Result<(), String> {
     let command = match arguments.as_slice() {
         [command] if command == "status" => ClientCommand::GetStatus,
         [command] if command == "disconnect" => ClientCommand::Disconnect,
-        [command, gateway_id] if command == "connect" => {
-            ClientCommand::Connect {
-                gateway_id: gateway_id.clone(),
-            }
-        }
+        [command, gateway_id] if command == "connect" => ClientCommand::Connect {
+            gateway_id: gateway_id.clone(),
+        },
         _ => return Err("usage: freedom <status|connect <gateway-id>|disconnect>".into()),
     };
 

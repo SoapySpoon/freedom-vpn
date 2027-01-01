@@ -90,8 +90,8 @@ impl VerifiedGatewayCommand {
         if envelope_json.len() > MAX_COMMAND_ENVELOPE_BYTES {
             return Err(GatewayCommandError::EnvelopeTooLarge);
         }
-        let envelope: SignedCommandEnvelope =
-            serde_json::from_str(envelope_json).map_err(|_| GatewayCommandError::InvalidEnvelope)?;
+        let envelope: SignedCommandEnvelope = serde_json::from_str(envelope_json)
+            .map_err(|_| GatewayCommandError::InvalidEnvelope)?;
         let payload_bytes = STANDARD
             .decode(&envelope.payload)
             .map_err(|_| GatewayCommandError::InvalidBase64)?;
@@ -119,9 +119,14 @@ impl VerifiedGatewayCommand {
             .verify(&signed_message, &signature)
             .map_err(|_| GatewayCommandError::SignatureVerificationFailed)?;
 
-        let payload: GatewayCommandPayload =
-            serde_json::from_slice(&payload_bytes).map_err(|_| GatewayCommandError::InvalidEnvelope)?;
-        validate_payload(&payload, now_unix_secs, minimum_sequence, expected_gateway_id)?;
+        let payload: GatewayCommandPayload = serde_json::from_slice(&payload_bytes)
+            .map_err(|_| GatewayCommandError::InvalidEnvelope)?;
+        validate_payload(
+            &payload,
+            now_unix_secs,
+            minimum_sequence,
+            expected_gateway_id,
+        )?;
         Ok(Self { payload })
     }
 
@@ -180,10 +185,15 @@ fn validate_payload(
     expected_gateway_id: &str,
 ) -> Result<(), GatewayCommandError> {
     if payload.schema_version != GATEWAY_COMMAND_SCHEMA_VERSION {
-        return Err(GatewayCommandError::UnsupportedSchemaVersion(payload.schema_version));
+        return Err(GatewayCommandError::UnsupportedSchemaVersion(
+            payload.schema_version,
+        ));
     }
     if payload.command_id.len() != 32
-        || !payload.command_id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        || !payload
+            .command_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err(GatewayCommandError::InvalidCommandId);
     }
@@ -318,7 +328,8 @@ mod tests {
             1200,
             1,
             "gateway-east",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(verified.command_id(), "0123456789abcdef0123456789abcdef");
         assert_eq!(verified.gateway_id(), "gateway-east");
     }

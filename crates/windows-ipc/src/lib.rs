@@ -40,14 +40,24 @@ pub enum IpcError {
 impl fmt::Display for IpcError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedPlatform => formatter.write_str("Windows named-pipe IPC is only available on Windows"),
+            Self::UnsupportedPlatform => {
+                formatter.write_str("Windows named-pipe IPC is only available on Windows")
+            }
             Self::Io(message) => write!(formatter, "named-pipe I/O failed: {message}"),
             Self::Timeout => formatter.write_str("named-pipe operation timed out"),
-            Self::UnauthorizedClient => formatter.write_str("named-pipe client is not an interactive local session"),
-            Self::UnauthorizedServer => formatter.write_str("named-pipe server is not running in session zero"),
-            Self::InvalidFrame(message) => write!(formatter, "invalid IPC protocol frame: {message}"),
+            Self::UnauthorizedClient => {
+                formatter.write_str("named-pipe client is not an interactive local session")
+            }
+            Self::UnauthorizedServer => {
+                formatter.write_str("named-pipe server is not running in session zero")
+            }
+            Self::InvalidFrame(message) => {
+                write!(formatter, "invalid IPC protocol frame: {message}")
+            }
             Self::FrameTooLarge => formatter.write_str("IPC protocol frame exceeds the size limit"),
-            Self::Serialization(message) => write!(formatter, "IPC serialization failed: {message}"),
+            Self::Serialization(message) => {
+                write!(formatter, "IPC serialization failed: {message}")
+            }
             Self::HandlerFailed => formatter.write_str("IPC request handler failed"),
         }
     }
@@ -158,7 +168,9 @@ mod platform {
             )
         };
         if converted == 0 {
-            return Err(last_error("could not create named-pipe security descriptor"));
+            return Err(last_error(
+                "could not create named-pipe security descriptor",
+            ));
         }
 
         let mut attributes = SECURITY_ATTRIBUTES {
@@ -196,9 +208,8 @@ mod platform {
         let mut session_id = u32::MAX;
         // SAFETY: the pipe is a live connected server handle and session_id is
         // a valid writable u32 for the duration of the Win32 call.
-        let success = unsafe {
-            GetNamedPipeClientSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id)
-        };
+        let success =
+            unsafe { GetNamedPipeClientSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id) };
         if success == 0 {
             return Err(last_error("could not inspect named-pipe client session"));
         }
@@ -212,9 +223,8 @@ mod platform {
         let mut session_id = u32::MAX;
         // SAFETY: the client owns a live connected pipe handle and session_id
         // is a valid writable u32 for the duration of the Win32 call.
-        let success = unsafe {
-            GetNamedPipeServerSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id)
-        };
+        let success =
+            unsafe { GetNamedPipeServerSessionId(pipe.as_raw_handle() as HANDLE, &mut session_id) };
         if success == 0 {
             return Err(last_error("could not inspect named-pipe server session"));
         }
@@ -224,10 +234,8 @@ mod platform {
         Ok(())
     }
 
-    async fn handle_connection<F>(
-        mut pipe: NamedPipeServer,
-        handler: Arc<F>,
-    ) where
+    async fn handle_connection<F>(mut pipe: NamedPipeServer, handler: Arc<F>)
+    where
         F: Fn(ClientFrame) -> ServerFrame + Send + Sync + 'static,
     {
         let frame: ClientFrame = match read_frame(&mut pipe).await {
@@ -311,7 +319,9 @@ mod platform {
         let response: ServerFrame = read_frame(&mut client).await?;
         validate_server_frame(&response)?;
         if response.request_id != frame.request_id {
-            return Err(IpcError::InvalidFrame("response request ID does not match".into()));
+            return Err(IpcError::InvalidFrame(
+                "response request ID does not match".into(),
+            ));
         }
         Ok(response)
     }
@@ -321,10 +331,7 @@ mod platform {
 pub use platform::{request, run_server};
 
 #[cfg(not(windows))]
-pub async fn run_server<F>(
-    _shutdown: watch::Receiver<bool>,
-    _handler: F,
-) -> Result<(), IpcError>
+pub async fn run_server<F>(_shutdown: watch::Receiver<bool>, _handler: F) -> Result<(), IpcError>
 where
     F: Fn(ClientFrame) -> ServerFrame + Send + Sync + 'static,
 {

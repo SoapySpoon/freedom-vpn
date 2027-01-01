@@ -199,7 +199,8 @@ impl ControlPlaneClient {
             return Err(ControlClientError::InvalidResponse);
         }
 
-        let nonce = hex::decode(&challenge.nonce).map_err(|_| ControlClientError::InvalidResponse)?;
+        let nonce =
+            hex::decode(&challenge.nonce).map_err(|_| ControlClientError::InvalidResponse)?;
         let nonce: [u8; 32] = nonce
             .try_into()
             .map_err(|_| ControlClientError::InvalidResponse)?;
@@ -227,8 +228,7 @@ impl ControlPlaneClient {
         if response.status() != StatusCode::OK {
             return Err(ControlClientError::ServerRejected);
         }
-        let response_bytes =
-            read_limited_response(response, MAX_SMALL_RESPONSE_BYTES).await?;
+        let response_bytes = read_limited_response(response, MAX_SMALL_RESPONSE_BYTES).await?;
         let response: RegistrationResponse = serde_json::from_slice(&response_bytes)
             .map_err(|_| ControlClientError::InvalidResponse)?;
         if response.status != "pending"
@@ -267,13 +267,14 @@ impl ControlPlaneClient {
             .await
             .map_err(|_| ControlClientError::Network)?;
         if response.status() == StatusCode::ACCEPTED {
-            return Ok(LeasePoll::Pending { retry_after_secs: 2 });
+            return Ok(LeasePoll::Pending {
+                retry_after_secs: 2,
+            });
         }
         if response.status() != StatusCode::OK {
             return Err(ControlClientError::ServerRejected);
         }
-        let response_bytes =
-            read_limited_response(response, MAX_ENVELOPE_BYTES + 1024).await?;
+        let response_bytes = read_limited_response(response, MAX_ENVELOPE_BYTES + 1024).await?;
         let response: LeaseResponse = serde_json::from_slice(&response_bytes)
             .map_err(|_| ControlClientError::InvalidResponse)?;
         if response.envelope.is_empty() || response.envelope.len() > MAX_ENVELOPE_BYTES {
@@ -295,7 +296,8 @@ impl ControlPlaneClient {
             .send()
             .await
             .map_err(|_| ControlClientError::Network)?;
-        if response.status() == StatusCode::ACCEPTED || response.status() == StatusCode::NO_CONTENT {
+        if response.status() == StatusCode::ACCEPTED || response.status() == StatusCode::NO_CONTENT
+        {
             Ok(())
         } else {
             Err(ControlClientError::ServerRejected)

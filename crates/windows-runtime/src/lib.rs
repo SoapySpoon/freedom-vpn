@@ -16,16 +16,16 @@
 use freedom_directory::{DirectoryError, VerifiedDirectory};
 use freedom_provisioning::{LeaseError, VerifiedClientLease};
 use freedom_secrets::{KeyPair, PrivateKey};
-use freedom_wireguard_config::{generate, WireGuardConfigError};
-use freedom_windows_storage::StoreError;
-#[cfg(windows)]
-use freedom_windows_storage::ProtectedConfigStore;
-use freedom_windows_wireguard::{FullTunnelEvidence, WireGuardError};
-#[cfg(windows)]
-use freedom_windows_wireguard::{WireGuardCli, DEFAULT_MAX_HANDSHAKE_AGE_SECS};
 use freedom_windows_firewall::FirewallError;
 #[cfg(windows)]
 use freedom_windows_firewall::FirewallGuard;
+#[cfg(windows)]
+use freedom_windows_storage::ProtectedConfigStore;
+use freedom_windows_storage::StoreError;
+use freedom_windows_wireguard::{FullTunnelEvidence, WireGuardError};
+#[cfg(windows)]
+use freedom_windows_wireguard::{WireGuardCli, DEFAULT_MAX_HANDSHAKE_AGE_SECS};
+use freedom_wireguard_config::{generate, WireGuardConfigError};
 use std::fmt;
 
 pub const DEFAULT_TUNNEL_NAME: &str = "freedom";
@@ -170,10 +170,7 @@ impl TunnelManager {
         directory: &VerifiedDirectory,
         client_public_key: &str,
     ) -> Result<VerifiedClientLease, RuntimeError> {
-        let minimum_sequence = self
-            .store
-            .load_lease_sequence(client_public_key)?
-            .max(1);
+        let minimum_sequence = self.store.load_lease_sequence(client_public_key)?.max(1);
         let verified = VerifiedClientLease::verify(
             envelope_json,
             trusted_provisioning_key,
@@ -196,10 +193,7 @@ impl TunnelManager {
         directory: &VerifiedDirectory,
         private_key: &PrivateKey,
     ) -> Result<VerifiedClientLease, RuntimeError> {
-        let client_public_key = self
-            .cli
-            .public_key_for_private(private_key)?
-            .to_base64();
+        let client_public_key = self.cli.public_key_for_private(private_key)?.to_base64();
         self.verify_lease(
             envelope_json,
             trusted_provisioning_key,
@@ -234,10 +228,7 @@ impl TunnelManager {
                 .enable(&gateway.endpoint, self.cli.wireguard_executable())?;
             return Err(RuntimeError::Lease(LeaseError::Expired));
         }
-        let client_public_key = self
-            .cli
-            .public_key_for_private(private_key)?
-            .to_base64();
+        let client_public_key = self.cli.public_key_for_private(private_key)?.to_base64();
         if client_public_key != lease.client_public_key() {
             return Err(RuntimeError::ClientKeyMismatch);
         }
@@ -262,10 +253,7 @@ impl TunnelManager {
                     unix_time_now()?,
                     DEFAULT_MAX_HANDSHAKE_AGE_SECS,
                 ) {
-                    if let Err(error) = self
-                        .firewall
-                        .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)
-                    {
+                    if let Err(error) = self.firewall.allow_tunnel_interface(DEFAULT_TUNNEL_NAME) {
                         if self.cleanup_failed_start().is_err() {
                             return Err(RuntimeError::CleanupFailed);
                         }
@@ -329,10 +317,7 @@ impl TunnelManager {
                 DEFAULT_MAX_HANDSHAKE_AGE_SECS,
             ) {
                 Ok(handshake) => {
-                    if let Err(error) = self
-                        .firewall
-                        .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)
-                    {
+                    if let Err(error) = self.firewall.allow_tunnel_interface(DEFAULT_TUNNEL_NAME) {
                         if self.cleanup_failed_start().is_err() {
                             return Err(RuntimeError::CleanupFailed);
                         }
@@ -422,8 +407,7 @@ impl TunnelManager {
         if evidence.interface_public_key != lease.client_public_key() {
             return Err(RuntimeError::ClientKeyMismatch);
         }
-        self.firewall
-            .allow_tunnel_interface(DEFAULT_TUNNEL_NAME)?;
+        self.firewall.allow_tunnel_interface(DEFAULT_TUNNEL_NAME)?;
         self.firewall.verify()?;
 
         Ok(TunnelHandle {
@@ -507,7 +491,6 @@ impl TunnelManager {
     ) -> Result<VerifiedClientLease, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
-
 
     pub fn start(
         &self,

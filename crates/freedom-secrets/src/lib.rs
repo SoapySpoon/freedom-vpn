@@ -147,7 +147,8 @@ impl KeyPair {
 
 impl fmt::Debug for KeyPair {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("KeyPair { private_key: [REDACTED], public_key: ")
+        formatter
+            .write_str("KeyPair { private_key: [REDACTED], public_key: ")
             .and_then(|()| fmt::Debug::fmt(&self.public_key, formatter))
             .and_then(|()| formatter.write_str(" }"))
     }
@@ -194,7 +195,8 @@ mod tests {
     #[test]
     fn keypair_debug_redacts_private_key() {
         let private = PrivateKey::from_base64(VALID_KEY).unwrap();
-        let public = PublicKey::from_base64("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=").unwrap();
+        let public =
+            PublicKey::from_base64("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=").unwrap();
         let pair = KeyPair::new(private, public);
         let debug = format!("{pair:?}");
         assert!(debug.contains("[REDACTED]"));

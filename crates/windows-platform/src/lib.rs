@@ -32,7 +32,6 @@ impl From<ServiceState> for ReportedState {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionError {
     InvalidTransition {
@@ -311,7 +310,6 @@ mod tests {
         assert_eq!(plan.actions[0], ServiceAction::ValidateConfiguration);
     }
 
-
     #[test]
     fn lifecycle_requires_starting_then_verifying_before_protected() {
         let mut lifecycle = ServiceLifecycle::new();
@@ -396,13 +394,19 @@ mod tests {
     #[test]
     fn configuration_and_firewall_precede_tunnel_startup() {
         let plan = startup_plan();
-        let config = plan.actions.iter()
+        let config = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::ValidateConfiguration)
             .unwrap();
-        let firewall = plan.actions.iter()
+        let firewall = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::PrepareRestrictedFirewall)
             .unwrap();
-        let tunnel = plan.actions.iter()
+        let tunnel = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
 
@@ -414,10 +418,14 @@ mod tests {
     #[test]
     fn traffic_remains_blocked_during_startup() {
         let plan = startup_plan();
-        let blocked = plan.actions.iter()
+        let blocked = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::KeepTrafficBlocked)
             .unwrap();
-        let tunnel = plan.actions.iter()
+        let tunnel = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
 
@@ -427,10 +435,14 @@ mod tests {
     #[test]
     fn gateway_identity_is_verified_after_tunnel_establishment() {
         let plan = startup_plan();
-        let tunnel = plan.actions.iter()
+        let tunnel = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
-        let identity = plan.actions.iter()
+        let identity = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::VerifyGatewayIdentity)
             .unwrap();
 
@@ -440,7 +452,9 @@ mod tests {
     #[test]
     fn every_runtime_verification_is_ordered_after_tunnel_startup() {
         let plan = startup_plan();
-        let tunnel = plan.actions.iter()
+        let tunnel = plan
+            .actions
+            .iter()
             .position(|action| *action == ServiceAction::EstablishWireGuardTunnel)
             .unwrap();
 
@@ -453,7 +467,9 @@ mod tests {
             ServiceAction::VerifyIpv6Policy,
             ServiceAction::VerifyEndpointReachability,
         ] {
-            let position = plan.actions.iter()
+            let position = plan
+                .actions
+                .iter()
                 .position(|action| *action == required)
                 .unwrap();
             assert!(tunnel < position, "{required:?} must follow tunnel startup");
