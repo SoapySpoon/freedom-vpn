@@ -1,0 +1,33 @@
+[Unit]
+Description=FREEDOM VPN self-hosted control plane
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=freedom-control-plane
+Group=freedom-control-plane
+ExecStart=/usr/local/sbin/freedom-control-plane /etc/freedom-control-plane/control-plane.toml
+WorkingDirectory=/var/lib/freedom-control-plane
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/etc/freedom-control-plane
+ReadWritePaths=/var/lib/freedom-control-plane
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

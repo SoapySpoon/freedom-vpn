@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "default_gateway": "example-gateway",
+  "dns_mode": "tunnel_only",
+  "dns_servers": [
+    "10.8.0.1",
+    "fd00:8::1"
+  ],
+  "gateways": [
+    {
+      "id": "example-gateway",
+      "name": "Example gateway (documentation only)",
+      "endpoint": "198.51.100.10:51820",
+      "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "client_ipv4_network": "10.8.0.0/24",
+      "client_ipv6_prefix": "fd00:8::/64",
+      "server_ipv4_address": "10.8.0.1",
+      "server_ipv6_address": "fd00:8::1"
+    }
+  ]
+}

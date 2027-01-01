@@ -1,0 +1,17 @@
+[package]
+name = "freedom-directory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Ed25519-signed gateway directory verification for FREEDOM VPN"
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+freedom-config = { path = "../freedom-config" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

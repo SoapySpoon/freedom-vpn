@@ -1,0 +1,33 @@
+[Unit]
+Description=FREEDOM signed-command WireGuard gateway agent
+Wants=network-online.target
+Requires=wg-quick@{{ wg_interface }}.service
+After=network-online.target wg-quick@{{ wg_interface }}.service freedom-peer-sync.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/freedom-gateway-agent /etc/freedom-gateway/agent.toml
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_NETLINK AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+ReadWritePaths=/etc/freedom-gateway /var/lib/freedom-gateway
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[package]
+name = "freedom-windows-wireguard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Process integration with the official WireGuard for Windows CLI"
+
+[dependencies]
+zeroize.workspace = true
+freedom-secrets = { path = "../freedom-secrets" }
+
+[lints]
+workspace = true

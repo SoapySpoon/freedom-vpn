@@ -1,0 +1,14 @@
+schema_version = 1
+gateway_id = "{{ freedom_gateway_id }}"
+control_plane_url = "{{ freedom_control_plane_url }}"
+token_file = "/etc/freedom-gateway/agent.token"
+command_public_key = "{{ freedom_gateway_command_public_key }}"
+peerctl_path = "/usr/local/sbin/freedom-peerctl"
+peer_registry_path = "/etc/freedom-gateway/peers.json"
+wireguard_interface = "{{ wg_interface }}"
+client_ipv4_network = "{{ wg_client_ipv4_subnet }}"
+client_ipv6_prefix = "{{ wg_client_ipv6_prefix }}"
+server_ipv4_address = "{{ wg_server_ipv4_cidr.split('/')[0] }}"
+server_ipv6_address = "{{ wg_server_ipv6_cidr.split('/')[0] }}"
+state_file = "/var/lib/freedom-gateway/agent-state.txt"
+poll_interval_secs = 5

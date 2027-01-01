@@ -1,0 +1,17 @@
+[package]
+name = "freedom-wireguard-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Validated full-tunnel WireGuard configuration generation for FREEDOM VPN"
+
+[dependencies]
+base64.workspace = true
+freedom-config = { path = "../freedom-config" }
+freedom-secrets = { path = "../freedom-secrets" }
+ipnet.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

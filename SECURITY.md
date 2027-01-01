@@ -24,3 +24,4 @@ Do not include real users' private data.
 - On uncertainty or failure, block traffic rather than silently bypassing the tunnel.
 - Require code review and automated tests for security-sensitive changes.
 - Require independent review before production claims.
+- Deny unsafe Rust throughout the workspace. The only permitted FFI boundaries are the narrowly scoped `windows-dpapi` and `windows-ipc` crates; every unsafe block must document pointer validity, ownership, and handle lifetime.

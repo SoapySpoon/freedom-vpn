@@ -1,0 +1,24 @@
+[package]
+name = "freedom-windows-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Authenticated local named-pipe transport for FREEDOM Windows service"
+
+[dependencies]
+freedom-protocol = { path = "../freedom-protocol" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+] }
+
+[lints]
+workspace = true

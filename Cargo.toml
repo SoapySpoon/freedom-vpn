@@ -2,6 +2,27 @@
 resolver = "2"
 members = [
     "crates/freedom-core",
+    "crates/freedom-config",
+    "crates/freedom-directory",
+    "crates/freedom-directory-signer",
+    "crates/freedom-provisioning",
+    "crates/freedom-gateway-protocol",
+    "crates/freedom-gateway-agent",
+    "crates/freedom-control-plane",
+    "crates/freedom-control-client",
+    "crates/freedom-protocol",
+    "crates/freedom-secrets",
+    "crates/freedom-wireguard-config",
+    "crates/freedom-orchestrator",
+    "crates/windows-dpapi",
+    "crates/windows-storage",
+    "crates/windows-wireguard",
+    "crates/windows-runtime",
+    "crates/windows-firewall",
+    "crates/windows-ipc",
+    "crates/windows-service",
+    "crates/freedom-cli",
+    "crates/windows-platform",
 ]
 
 [workspace.package]
@@ -10,8 +31,28 @@ edition = "2021"
 license = "MIT"
 rust-version = "1.75"
 
+[workspace.dependencies]
+axum = "0.8"
+base64 = "0.22"
+hex = "0.4"
+ipnet = "2.11"
+nix = { version = "0.29", features = ["user"] }
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "zeroize"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
+windows-service = "0.8.1"
+windows-sys = "0.61"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+toml = "0.8"
+url = "2.5"
+zeroize = "1.8"
+
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = "warn"

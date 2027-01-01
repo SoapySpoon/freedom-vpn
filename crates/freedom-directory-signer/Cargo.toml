@@ -1,0 +1,27 @@
+[package]
+name = "freedom-directory-signer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Offline Ed25519 signer for FREEDOM gateway-directory snapshots"
+
+[[bin]]
+name = "freedom-directory-sign"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+freedom-config = { path = "../freedom-config" }
+freedom-directory = { path = "../freedom-directory" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "freedom-directory-pubkey"
+path = "src/bin/public_key.rs"

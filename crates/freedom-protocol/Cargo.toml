@@ -1,0 +1,14 @@
+[package]
+name = "freedom-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Bounded, versioned IPC message protocol for FREEDOM VPN"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

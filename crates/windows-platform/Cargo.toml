@@ -1,0 +1,14 @@
+[package]
+name = "freedom-windows-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Unprivileged Windows networking policy model for FREEDOM VPN"
+
+[dependencies]
+freedom-config = { path = "../freedom-config" }
+freedom-protocol = { path = "../freedom-protocol" }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "freedom-windows-firewall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Persistent Windows Firewall outbound guard for FREEDOM VPN"
+
+[dependencies]
+freedom-windows-storage = { path = "../windows-storage" }
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "freedom-gateway-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Signed control-plane commands for FREEDOM WireGuard gateway agents"
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

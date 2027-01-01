@@ -1,0 +1,10 @@
+schema_version = 1
+listen_address = "127.0.0.1:8080"
+database_path = "/var/lib/freedom-control-plane/control-plane.sqlite3"
+directory_envelope_path = "/etc/freedom-control-plane/directory.json"
+directory_root_public_key = "REPLACE_WITH_BASE64_DIRECTORY_ROOT_PUBLIC_KEY"
+lease_signing_key_path = "/etc/freedom-control-plane/lease-signing.seed"
+command_signing_key_path = "/etc/freedom-control-plane/gateway-command.seed"
+gateway_tokens_path = "/etc/freedom-control-plane/gateway-tokens.toml"
+pow_difficulty_bits = 18
+challenge_ttl_secs = 300

@@ -1,0 +1,18 @@
+[package]
+name = "freedom-provisioning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Signed, key-bound client VPN provisioning leases"
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+freedom-directory = { path = "../freedom-directory" }
+ipnet.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
