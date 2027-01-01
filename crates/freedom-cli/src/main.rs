@@ -1,11 +1,16 @@
 #![forbid(unsafe_code)]
 
+use freedom_config::{BootstrapConfig, MAX_BOOTSTRAP_BYTES};
 use freedom_protocol::ClientCommand;
+#[cfg(windows)]
+use freedom_windows_storage::{ProtectedConfigStore, StoreError};
 #[cfg(windows)]
 use freedom_protocol::{
     ClientFrame, RejectionCode, ReportedState, ServerResponse, PROTOCOL_VERSION,
 };
 use std::env;
+#[cfg(windows)]
+use std::io::Read;
 
 fn main() {
     let result = run();
@@ -17,13 +22,18 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let arguments = env::args().skip(1).collect::<Vec<_>>();
+    if let [command, path] = arguments.as_slice() {
+        if command == "configure-bootstrap" {
+            return configure_bootstrap(path);
+        }
+    }
     let command = match arguments.as_slice() {
         [command] if command == "status" => ClientCommand::GetStatus,
         [command] if command == "disconnect" => ClientCommand::Disconnect,
         [command, gateway_id] if command == "connect" => ClientCommand::Connect {
             gateway_id: gateway_id.clone(),
         },
-        _ => return Err("usage: freedom <status|connect <gateway-id>|disconnect>".into()),
+        _ => return Err("usage: freedom <status|connect <gateway-id>|disconnect|configure-bootstrap <file>>".into()),
     };
 
     #[cfg(windows)]
@@ -52,7 +62,7 @@ fn run() -> Result<(), String> {
             ServerResponse::Rejected { code } => {
                 let message = match code {
                     RejectionCode::NotConfigured => {
-                        "VPN provisioning is not configured in this build."
+                        "Bootstrap configuration is missing or invalid; install it with configure-bootstrap."
                     }
                     RejectionCode::UnknownGateway => "The requested gateway is unknown.",
                     RejectionCode::Busy => "The VPN service is busy.",
@@ -70,6 +80,42 @@ fn run() -> Result<(), String> {
         let _ = command;
         Err("the FREEDOM service client is available only on Windows".into())
     }
+}
+
+
+#[cfg(windows)]
+fn configure_bootstrap(path: &str) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut contents = String::new();
+    file.take((MAX_BOOTSTRAP_BYTES + 1) as u64)
+        .read_to_string(&mut contents)
+        .map_err(|error| error.to_string())?;
+    if contents.len() > MAX_BOOTSTRAP_BYTES {
+        return Err("bootstrap file exceeds the 8 KiB limit".into());
+    }
+    BootstrapConfig::parse(&contents)
+        .map_err(|_| "bootstrap configuration failed validation".to_owned())?;
+
+    let store = ProtectedConfigStore::new().map_err(|error| error.to_string())?;
+    match store.write_bootstrap_config(&contents) {
+        Ok(()) => {}
+        Err(StoreError::BootstrapConfigAlreadyExists) => {
+            store
+                .remove_bootstrap_config()
+                .map_err(|error| error.to_string())?;
+            store
+                .write_bootstrap_config(&contents)
+                .map_err(|error| error.to_string())?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    println!("Bootstrap configuration installed. Restart the FREEDOMVPN service to apply it.");
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn configure_bootstrap(_path: &str) -> Result<(), String> {
+    Err("bootstrap installation is available only on Windows".into())
 }
 
 #[cfg(windows)]
