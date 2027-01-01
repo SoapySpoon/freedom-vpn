@@ -9,9 +9,9 @@
 
 use freedom_secrets::{KeyPair, PrivateKey, PublicKey};
 use std::fmt;
-use std::path::{Path, PathBuf};
 #[cfg(any(windows, test))]
 use std::path::Component;
+use std::path::{Path, PathBuf};
 
 pub const MAX_HANDSHAKE_OUTPUT_BYTES: usize = 16 * 1024;
 pub const DEFAULT_MAX_HANDSHAKE_AGE_SECS: u64 = 180;
