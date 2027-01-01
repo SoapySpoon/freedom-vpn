@@ -24,6 +24,8 @@ pub enum WireGuardError {
     ConfigMissing,
     ExecutableMissing,
     ExecutableReparsePoint,
+    ServiceManagerMissing,
+    ServiceManagerReparsePoint,
     Io(String),
     CommandFailed {
         tool: &'static str,
@@ -64,6 +66,8 @@ impl fmt::Display for WireGuardError {
             Self::ExecutableReparsePoint => {
                 formatter.write_str("WireGuard executable cannot be a reparse point")
             }
+            Self::ServiceManagerMissing => formatter.write_str("Windows service manager executable is missing"),
+            Self::ServiceManagerReparsePoint => formatter.write_str("Windows service manager executable is invalid"),
             Self::Io(message) => write!(formatter, "WireGuard process I/O failed: {message}"),
             Self::CommandFailed { tool, exit_code } => {
                 write!(formatter, "{tool} failed with exit code {exit_code:?}")
@@ -315,13 +319,58 @@ impl WireGuardCli {
         Err(WireGuardError::UnsupportedPlatform)
     }
 
-    /// Stop and uninstall a tunnel service. Remove its encrypted configuration
-    /// only after this operation succeeds.
+    /// Check whether the named WireGuard tunnel service is installed.
+    /// The query uses the Windows system copy of sc.exe, never PATH lookup.
+    #[cfg(windows)]
+    pub fn tunnel_service_exists(&self, tunnel_name: &str) -> Result<bool, WireGuardError> {
+        use std::fs;
+        use std::os::windows::fs::MetadataExt;
+        use std::process::Command;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        validate_tunnel_name(tunnel_name)?;
+        let system_root = std::env::var_os("SystemRoot")
+            .ok_or(WireGuardError::ServiceManagerMissing)?;
+        let sc_exe = PathBuf::from(system_root).join("System32").join("sc.exe");
+        let metadata = fs::symlink_metadata(&sc_exe)
+            .map_err(|_| WireGuardError::ServiceManagerMissing)?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_file() {
+            return Err(WireGuardError::ServiceManagerReparsePoint);
+        }
+        let service_name = format!("WireGuardTunnel${tunnel_name}");
+        let output = Command::new(sc_exe)
+            .arg("query")
+            .arg(service_name)
+            .output()
+            .map_err(|error| WireGuardError::Io(error.to_string()))?;
+        if output.status.success() {
+            Ok(true)
+        } else if output.status.code() == Some(1060) {
+            Ok(false)
+        } else {
+            Err(WireGuardError::CommandFailed {
+                tool: "sc.exe",
+                exit_code: output.status.code(),
+            })
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn tunnel_service_exists(&self, _tunnel_name: &str) -> Result<bool, WireGuardError> {
+        Err(WireGuardError::UnsupportedPlatform)
+    }
+
+    /// Stop and uninstall a tunnel service. Removal is idempotent when the
+    /// service is already absent; its encrypted configuration is removed only
+    /// after the service manager confirms it is stopped.
     #[cfg(windows)]
     pub fn uninstall_tunnel_service(&self, tunnel_name: &str) -> Result<(), WireGuardError> {
         use std::process::Command;
 
         validate_tunnel_name(tunnel_name)?;
+        if !self.tunnel_service_exists(tunnel_name)? {
+            return Ok(());
+        }
         let output = Command::new(&self.wireguard_exe)
             .arg("/uninstalltunnelservice")
             .arg(tunnel_name)
