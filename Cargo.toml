@@ -48,6 +48,7 @@ rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
 toml = "0.8"
+url = "2.5"
 zeroize = "1.8"
 
 [workspace.lints.rust]
