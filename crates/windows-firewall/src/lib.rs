@@ -15,6 +15,7 @@
 use freedom_windows_storage::ProtectedConfigStore;
 use freedom_windows_storage::StoreError;
 use std::fmt;
+#[cfg(any(windows, test))]
 use std::net::SocketAddr;
 use std::path::Path;
 #[cfg(windows)]
@@ -213,6 +214,7 @@ fn validate_wireguard_executable(path: &Path) -> Result<(), FirewallError> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 fn parse_gateway_endpoint(endpoint: &str) -> Result<SocketAddr, FirewallError> {
     let socket: SocketAddr = endpoint
         .parse()
@@ -223,6 +225,7 @@ fn parse_gateway_endpoint(endpoint: &str) -> Result<SocketAddr, FirewallError> {
     Ok(socket)
 }
 
+#[cfg(any(windows, test))]
 fn validate_tunnel_alias(alias: &str) -> Result<(), FirewallError> {
     if alias.is_empty()
         || alias.len() > 32
