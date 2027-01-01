@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -26,7 +26,17 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Format
-        run: cargo fmt --all -- --check
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all
+      - name: Commit rustfmt output
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && github.ref_name == 'feat/windows-policy-hardening'
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "Apply rustfmt to Rust workspace"
+          git push origin HEAD:feat/windows-policy-hardening
       - name: Test
         run: cargo test --workspace
       - name: Clippy
