@@ -9,7 +9,9 @@
 
 use freedom_secrets::{KeyPair, PrivateKey, PublicKey};
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(any(windows, test))]
+use std::path::{Component, Path};
 
 pub const MAX_HANDSHAKE_OUTPUT_BYTES: usize = 16 * 1024;
 pub const DEFAULT_MAX_HANDSHAKE_AGE_SECS: u64 = 180;
@@ -123,6 +125,7 @@ pub struct FullTunnelEvidence {
 
 pub struct WireGuardCli {
     wireguard_exe: PathBuf,
+    #[cfg(windows)]
     wg_exe: PathBuf,
 }
 
@@ -617,6 +620,7 @@ pub fn verify_peer_handshake(
     Ok(evidence)
 }
 
+#[cfg(any(windows, test))]
 fn validate_tunnel_name(name: &str) -> Result<(), WireGuardError> {
     if name.is_empty()
         || name.len() > 32
@@ -629,6 +633,7 @@ fn validate_tunnel_name(name: &str) -> Result<(), WireGuardError> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 fn tunnel_name_from_config_path(path: &Path) -> Result<String, WireGuardError> {
     if !path.is_absolute() {
         return Err(WireGuardError::InvalidConfigPath);
