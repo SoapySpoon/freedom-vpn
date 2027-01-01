@@ -9,19 +9,32 @@
 //! checks that the pipe server belongs to session zero. Requests are bounded,
 //! versioned protocol frames and each connection carries one request.
 
-use freedom_protocol::{ClientFrame, ServerFrame, MAX_FRAME_BYTES};
+use freedom_protocol::{ClientFrame, ServerFrame};
+#[cfg(windows)]
+use freedom_protocol::MAX_FRAME_BYTES;
 use std::fmt;
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
+#[cfg(windows)]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::watch;
+#[cfg(windows)]
+use tokio::sync::Semaphore;
+#[cfg(windows)]
 use tokio::task::JoinSet;
+#[cfg(windows)]
 use tokio::time::timeout;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\FREEDOM-VPN-IPC-v1";
+#[cfg(windows)]
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(windows)]
 const CONNECT_POLL: Duration = Duration::from_millis(500);
+#[cfg(windows)]
 const MAX_CONNECTIONS: usize = 8;
+#[cfg(windows)]
 const PIPE_BUFFER_BYTES: u32 = (MAX_FRAME_BYTES as u32) + 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +78,7 @@ impl fmt::Display for IpcError {
 
 impl std::error::Error for IpcError {}
 
+#[cfg(windows)]
 async fn read_frame<T: serde::de::DeserializeOwned>(
     stream: &mut (impl AsyncRead + Unpin),
 ) -> Result<T, IpcError> {
@@ -88,6 +102,7 @@ async fn read_frame<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&payload).map_err(|error| IpcError::Serialization(error.to_string()))
 }
 
+#[cfg(windows)]
 async fn write_frame<T: serde::Serialize>(
     stream: &mut (impl AsyncWrite + Unpin),
     frame: &T,
