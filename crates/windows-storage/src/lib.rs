@@ -106,6 +106,7 @@ impl From<DpapiError> for StoreError {
     }
 }
 
+#[cfg(any(windows, test))]
 fn valid_registration_token(value: &str) -> bool {
     value.len() == 64
         && value
@@ -113,6 +114,7 @@ fn valid_registration_token(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (byte >= b'a' && byte <= b'f'))
 }
 
+#[cfg(any(windows, test))]
 fn validate_tunnel_name(name: &str) -> Result<(), StoreError> {
     if name.is_empty()
         || name.len() > freedom_windows_dpapi::MAX_TUNNEL_NAME_BYTES
@@ -674,6 +676,7 @@ impl ProtectedConfigStore {
     }
 }
 
+#[cfg(any(windows, test))]
 fn extract_private_key(plaintext: &[u8]) -> Result<PrivateKey, StoreError> {
     let text =
         std::str::from_utf8(plaintext).map_err(|_| StoreError::InvalidWireGuardConfiguration)?;
