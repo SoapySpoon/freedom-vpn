@@ -227,10 +227,12 @@ impl TunnelManager {
         }
     }
 
-    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, RuntimeError> {
-        self.store
-            .load_registration_token()
-            .map_err(RuntimeError::Storage)
+    pub fn load_registration_token(&self) -> Result<Option<Zeroizing<String>>, RuntimeError> {
+        match self.store.load_registration_token() {
+            Ok(token) => Ok(Some(token)),
+            Err(StoreError::SecretMissing) => Ok(None),
+            Err(error) => Err(RuntimeError::Storage(error)),
+        }
     }
 
     pub fn save_registration_token(&self, token: &str) -> Result<(), RuntimeError> {
