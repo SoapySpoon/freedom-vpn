@@ -6,5 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 description = "Process integration with the official WireGuard for Windows CLI"
 
+[dependencies]
+freedom-secrets = { path = "../freedom-secrets" }
+
 [lints]
 workspace = true
