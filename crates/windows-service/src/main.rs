@@ -98,7 +98,7 @@ mod windows_service_host {
 
         // If bootstrap configuration is not installed or invalid, the IPC
         // endpoint remains available but Connect is rejected as NotConfigured.
-        let controller = ServiceController::new().ok().map(Arc::new);
+        let controller = ServiceController::new(shutdown_rx.clone()).ok().map(Arc::new);
         let runtime_handle = runtime.handle().clone();
         if let Some(controller) = &controller {
             // Re-establish and verify protection after service restarts.
@@ -151,10 +151,11 @@ mod windows_service_host {
         state: Mutex<ReportedState>,
         tunnel: Mutex<Option<TunnelHandle>>,
         operation: Arc<AsyncMutex<()>>,
+        shutdown: watch::Receiver<bool>,
     }
 
     impl ServiceController {
-        fn new() -> Result<Self, ()> {
+        fn new(shutdown: watch::Receiver<bool>) -> Result<Self, ()> {
             let manager = Arc::new(TunnelManager::new().map_err(|_| ())?);
             let bootstrap_json = manager.load_bootstrap_config().map_err(|_| ())?;
             let bootstrap = BootstrapConfig::parse(&bootstrap_json).map_err(|_| ())?;
@@ -166,6 +167,7 @@ mod windows_service_host {
                 state: Mutex::new(ReportedState::Disconnected),
                 tunnel: Mutex::new(None),
                 operation: Arc::new(AsyncMutex::new(())),
+                shutdown,
             })
         }
 
@@ -270,11 +272,10 @@ mod windows_service_host {
                 run_runtime_blocking(move || manager.load_or_create_client_keypair()).await?;
             let client_public_key = keypair.public_key().to_base64();
 
-            let directory_envelope = self
-                .control
-                .fetch_signed_directory()
-                .await
-                .map_err(|_| ())?;
+            let directory_envelope = tokio::select! {
+                _ = self.wait_for_shutdown() => return Err(()),
+                result = self.control.fetch_signed_directory() => result.map_err(|_| ())?,
+            };
             let directory_root = self.bootstrap.directory_root_public_key().map_err(|_| ())?;
             let manager = Arc::clone(&self.manager);
             let directory = run_runtime_blocking(move || {
@@ -329,11 +330,13 @@ mod windows_service_host {
             &self,
             client_public_key: &str,
         ) -> Result<Zeroizing<String>, ()> {
-            let registration = self
-                .control
-                .register_client(self.bootstrap.default_gateway(), client_public_key)
-                .await
-                .map_err(|_| ())?;
+            let registration = tokio::select! {
+                _ = self.wait_for_shutdown() => return Err(()),
+                result = self.control.register_client(
+                    self.bootstrap.default_gateway(),
+                    client_public_key,
+                ) => result.map_err(|_| ())?,
+            };
             let token = Zeroizing::new(registration.registration_token().to_owned());
             let stored_token = Zeroizing::new(token.to_string());
             let manager = Arc::clone(&self.manager);
@@ -349,13 +352,19 @@ mod windows_service_host {
         ) -> Result<String, ()> {
             let mut re_registered = false;
             for _ in 0..MAX_LEASE_POLL_ATTEMPTS {
-                match self.control.poll_lease(token.as_str()).await {
+                let poll_result = tokio::select! {
+                    _ = self.wait_for_shutdown() => return Err(()),
+                    result = self.control.poll_lease(token.as_str()) => result,
+                };
+                match poll_result {
                     Ok(LeasePoll::Ready { signed_envelope }) => return Ok(signed_envelope),
                     Ok(LeasePoll::Pending { retry_after_secs }) => {
-                        tokio::time::sleep(Duration::from_secs(
-                            u64::from(retry_after_secs.clamp(1, 30)),
-                        ))
-                        .await;
+                        tokio::select! {
+                            _ = self.wait_for_shutdown() => return Err(()),
+                            _ = tokio::time::sleep(Duration::from_secs(
+                                u64::from(retry_after_secs.clamp(1, 30)),
+                            )) => {}
+                        }
                     }
                     Err(ControlClientError::ServerRejected) if !re_registered => {
                         let manager = Arc::clone(&self.manager);
@@ -387,6 +396,14 @@ mod windows_service_host {
                     self.set_state(ReportedState::Disconnected);
                 }
             }
+        }
+
+        async fn wait_for_shutdown(&self) {
+            let mut shutdown = self.shutdown.clone();
+            if *shutdown.borrow() {
+                return;
+            }
+            let _ = shutdown.changed().await;
         }
 
         fn current_state(&self) -> ReportedState {
