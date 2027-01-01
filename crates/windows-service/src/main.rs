@@ -21,7 +21,6 @@ mod windows_service_host {
     use std::time::Duration;
     use tokio::runtime::Handle;
     use tokio::sync::{watch, Mutex as AsyncMutex};
-    use zeroize::Zeroizing;
     use windows_service::{
         define_windows_service,
         service::{
@@ -31,6 +30,7 @@ mod windows_service_host {
         service_control_handler::{self, ServiceControlHandlerResult},
         service_dispatcher,
     };
+    use zeroize::Zeroizing;
 
     const SERVICE_NAME: &str = "FREEDOMVPN";
     const MAX_LEASE_POLL_ATTEMPTS: usize = 180;
@@ -98,7 +98,9 @@ mod windows_service_host {
 
         // If bootstrap configuration is not installed or invalid, the IPC
         // endpoint remains available but Connect is rejected as NotConfigured.
-        let controller = ServiceController::new(shutdown_rx.clone()).ok().map(Arc::new);
+        let controller = ServiceController::new(shutdown_rx.clone())
+            .ok()
+            .map(Arc::new);
         let runtime_handle = runtime.handle().clone();
         if let Some(controller) = &controller {
             // Re-establish and verify protection after service restarts.
@@ -175,19 +177,13 @@ mod windows_service_host {
             let _ = self.begin_connect(self.bootstrap.default_gateway().to_owned(), runtime);
         }
 
-        fn handle_request(
-            self: &Arc<Self>,
-            frame: ClientFrame,
-            runtime: &Handle,
-        ) -> ServerFrame {
+        fn handle_request(self: &Arc<Self>, frame: ClientFrame, runtime: &Handle) -> ServerFrame {
             let response = match frame.command {
                 ClientCommand::GetStatus => ServerResponse::Status {
                     state: self.current_state(),
                 },
                 ClientCommand::Disconnect => self.disconnect(),
-                ClientCommand::Connect { gateway_id } => {
-                    self.begin_connect(gateway_id, runtime)
-                }
+                ClientCommand::Connect { gateway_id } => self.begin_connect(gateway_id, runtime),
             };
             ServerFrame {
                 protocol_version: PROTOCOL_VERSION,
@@ -196,11 +192,7 @@ mod windows_service_host {
             }
         }
 
-        fn begin_connect(
-            self: &Arc<Self>,
-            gateway_id: String,
-            runtime: &Handle,
-        ) -> ServerResponse {
+        fn begin_connect(self: &Arc<Self>, gateway_id: String, runtime: &Handle) -> ServerResponse {
             if gateway_id != self.bootstrap.default_gateway() {
                 return ServerResponse::Rejected {
                     code: RejectionCode::UnknownGateway,
@@ -282,14 +274,15 @@ mod windows_service_host {
                 manager.verify_directory(&directory_envelope, &directory_root)
             })
             .await?;
-            if directory.gateway(self.bootstrap.default_gateway()).is_none() {
+            if directory
+                .gateway(self.bootstrap.default_gateway())
+                .is_none()
+            {
                 return Err(());
             }
 
             let token = self.acquire_registration_token(&client_public_key).await?;
-            let lease_envelope = self
-                .poll_for_lease(&client_public_key, token)
-                .await?;
+            let lease_envelope = self.poll_for_lease(&client_public_key, token).await?;
             let provisioning_root = self.bootstrap.provisioning_public_key().map_err(|_| ())?;
             let manager = Arc::clone(&self.manager);
             let (directory, lease) = run_runtime_blocking(move || {
@@ -326,10 +319,7 @@ mod windows_service_host {
             }
         }
 
-        async fn register_client(
-            &self,
-            client_public_key: &str,
-        ) -> Result<Zeroizing<String>, ()> {
+        async fn register_client(&self, client_public_key: &str) -> Result<Zeroizing<String>, ()> {
             let registration = tokio::select! {
                 _ = self.wait_for_shutdown() => return Err(()),
                 result = self.control.register_client(
