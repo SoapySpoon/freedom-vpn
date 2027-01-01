@@ -60,7 +60,9 @@ impl BootstrapConfig {
 
     pub fn validate(&self) -> Result<(), BootstrapConfigError> {
         if self.schema_version != CURRENT_BOOTSTRAP_SCHEMA_VERSION {
-            return Err(BootstrapConfigError::UnsupportedSchemaVersion(self.schema_version));
+            return Err(BootstrapConfigError::UnsupportedSchemaVersion(
+                self.schema_version,
+            ));
         }
         let url = url::Url::parse(&self.control_plane_url)
             .map_err(|_| BootstrapConfigError::InvalidControlPlaneUrl)?;
@@ -551,7 +553,10 @@ mod bootstrap_tests {
     #[test]
     fn parses_valid_https_bootstrap_and_decodes_trust_roots() {
         let config = BootstrapConfig::parse(VALID_BOOTSTRAP).unwrap();
-        assert_eq!(config.control_plane_url(), "https://control.example.invalid");
+        assert_eq!(
+            config.control_plane_url(),
+            "https://control.example.invalid"
+        );
         assert_eq!(config.default_gateway(), "gateway-example");
         assert_eq!(config.mtu(), DEFAULT_TUNNEL_MTU);
         assert_eq!(config.directory_root_public_key().unwrap(), [1_u8; 32]);
@@ -560,7 +565,10 @@ mod bootstrap_tests {
 
     #[test]
     fn rejects_non_https_and_url_credentials() {
-        for url in ["http://control.example.invalid", "https://user:pass@control.example.invalid"] {
+        for url in [
+            "http://control.example.invalid",
+            "https://user:pass@control.example.invalid",
+        ] {
             let input = VALID_BOOTSTRAP.replace("https://control.example.invalid", url);
             assert_eq!(
                 BootstrapConfig::parse(&input),
