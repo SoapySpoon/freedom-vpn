@@ -45,8 +45,8 @@ jobs:
   dependency-policy:
     runs-on: ubuntu-latest
     steps:
-      - name: Initialize SHA-256 Git repository
-        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+      - name: Configure SHA-256 Git object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
