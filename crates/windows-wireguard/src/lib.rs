@@ -66,8 +66,12 @@ impl fmt::Display for WireGuardError {
             Self::ExecutableReparsePoint => {
                 formatter.write_str("WireGuard executable cannot be a reparse point")
             }
-            Self::ServiceManagerMissing => formatter.write_str("Windows service manager executable is missing"),
-            Self::ServiceManagerReparsePoint => formatter.write_str("Windows service manager executable is invalid"),
+            Self::ServiceManagerMissing => {
+                formatter.write_str("Windows service manager executable is missing")
+            }
+            Self::ServiceManagerReparsePoint => {
+                formatter.write_str("Windows service manager executable is invalid")
+            }
             Self::Io(message) => write!(formatter, "WireGuard process I/O failed: {message}"),
             Self::CommandFailed { tool, exit_code } => {
                 write!(formatter, "{tool} failed with exit code {exit_code:?}")
@@ -329,11 +333,11 @@ impl WireGuardCli {
 
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
         validate_tunnel_name(tunnel_name)?;
-        let system_root = std::env::var_os("SystemRoot")
-            .ok_or(WireGuardError::ServiceManagerMissing)?;
+        let system_root =
+            std::env::var_os("SystemRoot").ok_or(WireGuardError::ServiceManagerMissing)?;
         let sc_exe = PathBuf::from(system_root).join("System32").join("sc.exe");
-        let metadata = fs::symlink_metadata(&sc_exe)
-            .map_err(|_| WireGuardError::ServiceManagerMissing)?;
+        let metadata =
+            fs::symlink_metadata(&sc_exe).map_err(|_| WireGuardError::ServiceManagerMissing)?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_file() {
             return Err(WireGuardError::ServiceManagerReparsePoint);
         }
