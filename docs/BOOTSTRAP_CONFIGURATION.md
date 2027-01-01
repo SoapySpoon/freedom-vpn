@@ -12,6 +12,17 @@ Install the validated file as:
 
 The Windows protected-storage component creates this directory and applies an ACL for Local System and Built-in Administrators. The file contains public trust anchors and service configuration, not client private keys or bearer tokens. Client keys and registration tokens are stored separately using Local System DPAPI.
 
+Install or replace the file using an elevated terminal:
+
+```powershell
+freedom configure-bootstrap .\bootstrap.json
+```
+
+The command validates the schema and trust-root key encodings before writing
+the file into the protected ProgramData directory. Restart the FREEDOMVPN
+Windows service after changing bootstrap settings. The command does not create
+a control-plane account, deploy gateways, or make placeholder keys trustworthy.
+
 ## Fields
 
 - `schema_version`: currently `1`.
