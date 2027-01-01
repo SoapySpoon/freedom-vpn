@@ -43,6 +43,7 @@ pub enum BootstrapConfigError {
     InvalidControlPlaneUrl,
     InvalidDirectoryRootKey,
     InvalidProvisioningKey,
+    DuplicateTrustRoots,
     InvalidGatewayId,
     InvalidMtu,
 }
@@ -80,6 +81,9 @@ impl BootstrapConfig {
         }
         if !valid_ed25519_public_key(&self.provisioning_public_key) {
             return Err(BootstrapConfigError::InvalidProvisioningKey);
+        }
+        if self.directory_root_public_key == self.provisioning_public_key {
+            return Err(BootstrapConfigError::DuplicateTrustRoots);
         }
         if !valid_identifier(&self.default_gateway) {
             return Err(BootstrapConfigError::InvalidGatewayId);
@@ -598,6 +602,18 @@ mod bootstrap_tests {
         assert_eq!(
             BootstrapConfig::parse(&invalid_mtu),
             Err(BootstrapConfigError::InvalidMtu)
+        );
+    }
+
+    #[test]
+    fn requires_separate_directory_and_provisioning_trust_roots() {
+        let same_key = VALID_BOOTSTRAP.replace(
+            "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+            "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        );
+        assert_eq!(
+            BootstrapConfig::parse(&same_key),
+            Err(BootstrapConfigError::DuplicateTrustRoots)
         );
     }
 
