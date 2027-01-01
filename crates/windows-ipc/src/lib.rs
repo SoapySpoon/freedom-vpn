@@ -127,12 +127,14 @@ async fn write_frame<T: serde::Serialize>(
     Ok(())
 }
 
+#[cfg(windows)]
 fn validate_client_frame(frame: &ClientFrame) -> Result<(), IpcError> {
     frame
         .validate()
         .map_err(|error| IpcError::InvalidFrame(format!("{error:?}")))
 }
 
+#[cfg(windows)]
 fn validate_server_frame(frame: &ServerFrame) -> Result<(), IpcError> {
     frame
         .validate()
