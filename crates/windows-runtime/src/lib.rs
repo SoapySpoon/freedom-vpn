@@ -519,7 +519,7 @@ impl TunnelManager {
     pub fn load_or_create_client_keypair(&self) -> Result<KeyPair, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
-    pub fn load_registration_token(&self) -> Result<Zeroizing<String>, RuntimeError> {
+    pub fn load_registration_token(&self) -> Result<Option<Zeroizing<String>>, RuntimeError> {
         Err(RuntimeError::UnsupportedPlatform)
     }
     pub fn save_registration_token(&self, _token: &str) -> Result<(), RuntimeError> {
