@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+#[cfg(windows)]
 use freedom_config::{BootstrapConfig, MAX_BOOTSTRAP_BYTES};
 use freedom_protocol::ClientCommand;
 #[cfg(windows)]
