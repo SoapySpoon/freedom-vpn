@@ -79,6 +79,6 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/CONFIGURATION.md](docs/CON
 
 ## Windows bootstrap and service flow
 
-The Windows service reads deployment-specific trust configuration from `%ProgramData%\\FREEDOM\\Configurations\\bootstrap.json`. With valid deployment keys installed, it registers a client, persists its private key and registration token with Local System DPAPI, verifies the signed gateway directory and provisioning lease, and starts the verified WireGuard runtime. It reports `Protected` only after runtime checks pass. See [Windows bootstrap configuration](docs/BOOTSTRAP_CONFIGURATION.md).
+The Windows service reads deployment-specific trust configuration from `%ProgramData%\\FREEDOM\\Configurations\\bootstrap.json`. With valid deployment keys installed, it registers a client, persists its private key and registration token with Local System DPAPI, verifies the signed gateway directory and provisioning lease, and starts the verified WireGuard runtime. It reports `Protected` only after runtime checks pass. Install it from an elevated terminal with `freedom configure-bootstrap bootstrap.json`. See [Windows bootstrap configuration](docs/BOOTSTRAP_CONFIGURATION.md).
 
 No production control-plane URL, signing keys, or gateway infrastructure are included. The example values are placeholders; an installer, desktop UI, real-machine leak testing, and independent security review remain outstanding.
